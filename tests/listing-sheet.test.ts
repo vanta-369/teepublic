@@ -247,3 +247,126 @@ test("product toggles use the colour list's names (Long Sleeve T-Shirt), and old
   const fixed = enforceAdultRule({ matureContent: false, enabledProducts: ["T-Shirt", "Long Sleeve"] });
   assert.deepEqual(fixed.enabledProducts, ["T-Shirt", "Long Sleeve T-Shirt"]);
 });
+
+// ── Pasting colours on the Colors sheet ─────────────────────────────────────
+
+const { pasteColorsAt, colorsToTsv, fillColorsDown, snapshotColors, restoreColors, COLOR_COLUMNS } = await import("../apps/dashboard/lib/listingSheet.ts");
+const { paletteFor, isColorName, matchProductColor } = await import("../apps/dashboard/lib/colorPresets.ts");
+const { SLUG_TO_PRODUCT_LABEL: SLUGS } = await import("../packages/shared/src/index.ts");
+const at = (r: number, slug: string) => ({ r0: r, r1: r, c0: COLOR_COLUMNS.indexOf(slug), c1: COLOR_COLUMNS.indexOf(slug) });
+const colorsOf = (rows: { metadata: { productColors?: Record<string, string> } }[], slug: string) => rows.map((r) => r.metadata.productColors?.[slug]);
+
+test("a T-shirt colour column pasted from Excel fills down and matches every product", () => {
+  const rows = syncRowsToImages([], images("1.png", "2.png", "3.png"));
+  const out = pasteColorsAt(rows, at(0, "t_shirt"), "white\r\n NAVY \r\nred\r\nBlack\r\n");
+  assert.deepEqual(colorsOf(out.rows, "t_shirt"), ["White", "Navy", "Red"]);
+  assert.equal(out.dropped, 1);
+  assert.deepEqual(out.unknown, []);
+  assert.deepEqual(colorsOf(out.rows, "baseball_tee"), ["White/Black", "White/Navy", "White/Red"]);
+  for (const row of out.rows) {
+    for (const [slug, label] of Object.entries(row.metadata.productColors ?? {})) {
+      assert.ok(paletteFor(SLUGS[slug]).some((c: { label: string }) => c.label === label), `${slug} "${label}"`);
+    }
+  }
+});
+
+test("the pasted name itself is matched per product, not the T-shirt's substitute", () => {
+  const rows = syncRowsToImages([], images("1.png"));
+  const out = pasteColorsAt(rows, at(0, "t_shirt"), "Forest Green").rows;
+  assert.deepEqual(colorsOf(out, "t_shirt"), ["Kelly"]);
+  assert.deepEqual(colorsOf(out, "kids"), ["Forest Green"]);
+});
+
+test("another product's column changes only itself, to a colour it sells", () => {
+  const rows = syncRowsToImages([], images("1.png", "2.png"));
+  const out = pasteColorsAt(rows, at(0, "hoodie"), "Maroon\nNavy\n").rows;
+  assert.deepEqual(colorsOf(out, "hoodie"), ["Burgundy", "Navy"]);
+  assert.deepEqual(colorsOf(out, "t_shirt"), ["Black", "Black"]);
+});
+
+test("one colour fills the selection; blanks and non-colours leave cells alone", () => {
+  const rows = syncRowsToImages([], images("1.png", "2.png", "3.png"));
+  const c = COLOR_COLUMNS.indexOf("t_shirt");
+  assert.deepEqual(colorsOf(pasteColorsAt(rows, { r0: 0, r1: 2, c0: c, c1: c }, "Teal").rows, "t_shirt"), ["Teal", "Teal", "Teal"]);
+  const out = pasteColorsAt(rows, at(0, "t_shirt"), "Funny Cat Shirt\n\nWhite\n");
+  assert.deepEqual(colorsOf(out.rows, "t_shirt"), ["Black", "Black", "White"]);
+  assert.deepEqual(out.unknown, ["Funny Cat Shirt"]);
+  assert.ok(!isColorName("captured") && !isColorName("12"));
+});
+
+test("a combo on a product of solid colours uses its first colour", () => {
+  assert.equal(matchProductColor("Black / White", "t_shirt"), "Black");
+  assert.equal(matchProductColor("white / royal", "hats"), "White/Royal");
+});
+
+test("a block with headers goes to its columns, and a filename column to its designs", () => {
+  const rows = syncRowsToImages([], images("1.png", "2.png"));
+  const out = pasteColorsAt(rows, at(0, "t_shirt"), "filename\tt_shirt_color\tHoodie\n2.png\tWhite\tNavy\n1\tRed\tBlack\n9\tRed\tBlack\n");
+  assert.deepEqual(colorsOf(out.rows, "t_shirt"), ["Red", "White"]);
+  assert.deepEqual(colorsOf(out.rows, "hoodie"), ["Black", "Navy"]);
+  assert.equal(out.dropped, 1);
+  // A lone "color" header is skipped; the colours stay in the column pasted on.
+  assert.deepEqual(colorsOf(pasteColorsAt(rows, at(0, "hoodie"), "Color\nNavy\nCreme\n").rows, "hoodie"), ["Navy", "Creme"]);
+});
+
+test("Colors sheet: copy/paste round-trips, Ctrl+D fills down, undo restores", () => {
+  const rows = syncRowsToImages([], images("1.png", "2.png"));
+  const a = pasteColorsAt(rows, at(0, "t_shirt"), "White\nRed\n").rows;
+  const all = { r0: 0, r1: 1, c0: 0, c1: COLOR_COLUMNS.length - 1 };
+  const copied = pasteColorsAt(rows, { r0: 0, r1: 0, c0: 0, c1: 0 }, colorsToTsv(a, all)).rows;
+  assert.deepEqual(copied.map((r) => r.metadata.productColors), a.map((r) => r.metadata.productColors));
+  const c = COLOR_COLUMNS.indexOf("t_shirt");
+  assert.deepEqual(colorsOf(fillColorsDown(a, { r0: 0, r1: 1, c0: c, c1: c }), "t_shirt"), ["White", "White"]);
+  assert.deepEqual(colorsOf(restoreColors(a, snapshotColors(rows)), "t_shirt"), ["Black", "Black"]);
+});
+
+// ── The listings table's own color column ───────────────────────────────────
+
+const many = (n: number) => syncRowsToImages([], images(...Array.from({ length: n }, (_, i) => `${i + 1}.png`)));
+const at2 = (r: number, col: string) => { const c = (SHEET_COLUMNS as readonly string[]).indexOf(col); return { r0: r, r1: r, c0: c, c1: c }; };
+const { SHEET_COLUMNS } = await import("../apps/dashboard/lib/listingSheet.ts");
+
+test("150 designs: titles, descriptions and colours pasted as columns all land, and the Colors sheet matches", () => {
+  const n = 150;
+  const names = ["White", "Navy", "Red", "Maroon", "Black"];
+  const lines = (f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i)).join("\r\n") + "\r\n";
+  let rows = many(n);
+  rows = pasteAt(rows, at2(0, "title"), lines((i) => `Title ${i + 1}`)).rows;
+  rows = pasteAt(rows, at2(0, "description"), lines((i) => `"Desc ${i + 1}\nline two"`)).rows;
+  const out = pasteAt(rows, at2(0, "color"), lines((i) => names[i % 5]));
+  assert.deepEqual([out.dropped, out.unknown], [0, []]);
+  out.rows.forEach((r, i) => {
+    assert.equal(r.metadata.title, `Title ${i + 1}`);
+    assert.equal(r.metadata.description, `Desc ${i + 1}\nline two`);
+    assert.equal(r.metadata.productColors.t_shirt, names[i % 5]);
+    assert.equal(r.metadata.productColors.hoodie, matchProductColor(names[i % 5], "hoodie"));
+    assert.equal(cellsOf(r).color, names[i % 5]);
+  });
+});
+
+test("a full table with headers goes by column name and filename, colours included", () => {
+  const rows = many(3);
+  const out = pasteAt(rows, at2(0, "title"), "Title\tFilename\tColor\tHoodie color\nThree\t3.png\tWhite\tNavy\nOne\t1\tRed\t\n");
+  assert.deepEqual(out.rows.map((r) => r.metadata.title), ["One", "", "Three"]);
+  assert.deepEqual(colorsOf(out.rows, "t_shirt"), ["Red", "Black", "White"]);
+  assert.deepEqual(colorsOf(out.rows, "hoodie"), [matchProductColor("Red", "hoodie"), "Black", "Navy"]);
+});
+
+test("the color cell: non-colours and Delete change nothing, undo brings back every product's colour", () => {
+  let rows = many(2);
+  rows = pasteColorsAt(rows, at(0, "hoodie"), "Creme").rows;
+  const snap = snapshotCells(rows);
+  const bad = pasteAt(rows, at2(0, "color"), "Cute dog tee");
+  assert.deepEqual(bad.unknown, ["Cute dog tee"]);
+  assert.deepEqual(bad.rows[0].metadata.productColors, rows[0].metadata.productColors);
+  assert.deepEqual(colorsOf(clearRange(rows, { r0: 0, r1: 1, c0: 6, c1: 6 }), "t_shirt"), ["Black", "Black"]);
+  const edited = pasteAt(rows, at2(0, "color"), "White\nRed").rows;
+  assert.deepEqual(restoreCells(edited, snap).map((r) => r.metadata.productColors), rows.map((r) => r.metadata.productColors));
+});
+
+test("color is never a blocking issue, and editing other cells keeps custom product colours", () => {
+  let rows = many(1);
+  assert.ok(sheetIssues(rows, new Set(["1"])).every((i) => i.col !== "color"));
+  rows = pasteColorsAt(rows, at(0, "hoodie"), "Creme").rows;
+  assert.equal(setCell(rows[0], "title", "T").metadata.productColors.hoodie, "Creme");
+});

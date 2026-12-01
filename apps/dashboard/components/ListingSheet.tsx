@@ -1,7 +1,7 @@
 "use client";
 
 // Create Product's listing table - replaces the uploaded spreadsheet. A small
-// spreadsheet: one row per design image, the template's six columns, and the
+// spreadsheet: one row per design image, the template's six columns plus color, and the
 // Excel moves people already know (select / drag / shift-click ranges, whole
 // rows and columns, copy-cut-paste in Excel's own clipboard format, Delete,
 // type-to-replace, F2, Ctrl+D, Ctrl+Z / Ctrl+Y, right-click menu, resizable
@@ -16,19 +16,22 @@ import {
   SHEET_COLUMNS, cellsOf, colorsToSheetData, imageOf, rowsToSheetData, clearRange, fillDown, fillHandle, fillRange, pasteAt, rangeToTsv, restoreCells, setCell, snapshotCells,
   type CellRange, type CellsSnapshot, type SheetIssue,
 } from "@/lib/listingSheet";
+import { isColorName } from "@/lib/colorPresets";
+import { colorHexForLabel } from "./ColorsEditor";
 import { COLOR_SLUGS, ColorsSheet } from "./ColorsSheet";
 
 // The template's own column names, as TeePublic sellers know them.
-const HEADERS = ["filename", "title", "Primary_tag", "description", "adult_content", "supporting_tags"];
-const DEFAULT_WIDTHS = [120, 380, 190, 400, 150, 420];
+const HEADERS = ["filename", "title", "Primary_tag", "description", "adult_content", "supporting_tags", "color"];
+const DEFAULT_WIDTHS = [120, 380, 190, 400, 150, 420, 170];
 
 const ico = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, className: "h-[18px] w-[18px] shrink-0" };
 const FileIcon = () => <svg {...ico}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></svg>;
 const TagIcon = () => <svg {...ico}><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z" /><circle cx="7.5" cy="7.5" r="1.5" /></svg>;
 // adult_content has no icon.
-const HEADER_ICONS = [FileIcon, TagIcon, TagIcon, FileIcon, null, TagIcon];
+const HEADER_ICONS = [FileIcon, TagIcon, TagIcon, FileIcon, null, TagIcon, null];
 const LAST_COL = SHEET_COLUMNS.length - 1;
 const ADULT_COL = SHEET_COLUMNS.indexOf("adult_content");
+const COLOR_COL = SHEET_COLUMNS.indexOf("color");
 
 const isYes = (v: string) => /^(yes|y|true|1)$/i.test(v.trim());
 const isNo = (v: string) => /^(no|n|false|0)$/i.test(v.trim());
@@ -37,6 +40,8 @@ function setAdult(rows: ParsedRow[], idx: number[], yes: boolean): ParsedRow[] {
   const on = new Set(idx);
   return rows.map((row, i) => (on.has(i) ? setCell(row, "adult_content", yes ? "Yes" : "No") : row));
 }
+const notAColor = (texts: string[]) =>
+  `Not a colour, left unchanged: ${texts.slice(0, 5).map((t) => `"${t.slice(0, 30)}"`).join(", ")}${texts.length > 5 ? ` +${texts.length - 5} more` : ""}.`;
 const HISTORY_MAX = 100;
 
 type Pos = { r: number; c: number };
@@ -115,9 +120,18 @@ export function ListingSheet({ rows, previewUrls, onChange, onDeleteRows, issues
   }
 
   function pasteText(text: string) {
-    const { rows: next, dropped } = pasteAt(rows, sel, text);
+    const { rows: next, dropped, unknown } = pasteAt(rows, sel, text);
     commit(next);
-    setNote(dropped > 0 ? `${dropped} pasted line${dropped === 1 ? "" : "s"} had no design image and ${dropped === 1 ? "was" : "were"} left out.` : null);
+    const notes: string[] = [];
+    if (unknown.length > 0) notes.push(notAColor(unknown));
+    if (dropped > 0) notes.push(`${dropped} pasted line${dropped === 1 ? "" : "s"} had no design image and ${dropped === 1 ? "was" : "were"} left out.`);
+    setNote(notes.length > 0 ? notes.join(" ") : null);
+  }
+
+  /** One cell typed by hand (the cell editor or the value bar). */
+  function commitCell(r: number, col: (typeof SHEET_COLUMNS)[number], value: string) {
+    if (col === "color" && value.trim() && !isColorName(value)) return setNote(notAColor([value.trim()]));
+    commit(rows.map((row, i) => (i === r ? setCell(row, col, value) : row)));
   }
 
   function deleteSelectedRows() {
@@ -138,7 +152,7 @@ export function ListingSheet({ rows, previewUrls, onChange, onDeleteRows, issues
     if (editing) {
       const col = SHEET_COLUMNS[editing.c];
       if (editing.value !== cellsOf(rows[editing.r])[col]) {
-        commit(rows.map((r, i) => (i === editing.r ? setCell(r, col, editing.value) : r)));
+        commitCell(editing.r, col, editing.value);
       }
       setEditing(null);
     }
@@ -365,7 +379,7 @@ export function ListingSheet({ rows, previewUrls, onChange, onDeleteRows, issues
   const barValue = editingHere ? editing.value : barDraft ?? activeValue;
   function commitBar() {
     if (barDraft === null || !activeRow) return;
-    if (barDraft !== activeValue) commit(rows.map((r, i) => (i === active.r ? setCell(r, activeCol, barDraft) : r)));
+    if (barDraft !== activeValue) commitCell(active.r, activeCol, barDraft);
     setBarDraft(null);
   }
   function onBarKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -521,6 +535,12 @@ export function ListingSheet({ rows, previewUrls, onChange, onDeleteRows, issues
                             ? (problem
                                 ? <span className="hs-required not-italic">{cells[col]}</span>
                                 : col === "primary_tag" ? <span className="hs-pill">{cells[col]}</span>
+                                : c === COLOR_COL ? (
+                                  <span className="flex items-center gap-1.5">
+                                    <span className="h-3.5 w-3.5 shrink-0 rounded-full ring-1 ring-black/15" style={{ background: colorHexForLabel(cells[col]) }} aria-hidden />
+                                    <span className="truncate">{cells[col]}</span>
+                                  </span>
+                                )
                                 : cells[col])
                             : (missing ? <span className="hs-required">required</span> : "")}
                         </div>
@@ -717,6 +737,7 @@ export function ListingsView({
       {tab === "listings" && <div className="sticky left-0 flex flex-wrap items-center gap-x-5 gap-y-1 border-t px-6 py-3 text-xs" style={{ color: "var(--hs-muted)", borderColor: "var(--hs-border)" }}>
         {[
           ["Ctrl+C / Ctrl+V", "copy, paste — Excel columns fill down"],
+          ["color", "paste a colour — every product gets its match (Colors sheet)"],
           ["Header · type · Ctrl+Enter", "same value in the whole column"],
           ["Corner square", "drag down to copy"],
           ["adult_content", "click · Space · Y / N"],

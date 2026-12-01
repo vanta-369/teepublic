@@ -7,7 +7,7 @@
 // "All"    → "" — let the user pick per product. We still pre-fill the dropdown
 //           with the first option so the queue ships valid values.
 
-import { colorDistance, labelRgb } from "./colorHex";
+import { COLOR_HEX, colorDistance, labelRgb } from "./colorHex";
 import { TEEPUBLIC_CATALOG, SLUG_TO_PRODUCT_LABEL, FAMILY_MEMBERS, resolveColor, type TPColor, type ColorFamily } from "@teepublic/shared";
 
 export type ColorPreset = "light" | "dark" | "all";
@@ -116,6 +116,37 @@ export function resolvePerProductColors(
     out[slug] = pickSolidPreferred(value, palette, label);
   }
   return out;
+}
+
+const tidyColor = (v: string) => v.trim().replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/").toLowerCase();
+
+const KNOWN_COLORS = new Set([
+  ...Object.values(TEEPUBLIC_CATALOG).flat().map((c) => c.label),
+  ...Object.values(FAMILY_MEMBERS).flat(),
+  ...Object.keys(COLOR_HEX),
+].map(tidyColor));
+
+/** Is this text a colour we can match ("navy", "Dark Green", "White / Black")?
+ *  Anything else must not be matched: it would silently land on some colour. */
+export function isColorName(text: string): boolean {
+  const t = tidyColor(text);
+  if (!t) return false;
+  if (KNOWN_COLORS.has(t)) return true;
+  return t.split("/").every((part) => KNOWN_COLORS.has(part) || part.split(/[\s-]+/).some((w) => KNOWN_COLORS.has(w)));
+}
+
+/** A typed/pasted colour -> the colour this product sells, or null when the
+ *  text isn't a colour. A combo ("Black/White") on a product of solid colours
+ *  matches by its first part. */
+export function matchProductColor(text: string, slug: string): string | null {
+  if (!isColorName(text)) return null;
+  const palette = paletteFor(SLUG_TO_PRODUCT_LABEL[slug]);
+  if (palette.length === 0) return null;
+  const t = tidyColor(text);
+  const exact = palette.find((c) => tidyColor(c.label) === t);
+  if (exact) return exact.label;
+  const solid = palette.some((c) => !c.label.includes("/"));
+  return pickSolidPreferred(solid ? t.split("/")[0] : t, palette, SLUG_TO_PRODUCT_LABEL[slug]);
 }
 
 /** Pick the best label, preferring solids over combos. Always one of the
