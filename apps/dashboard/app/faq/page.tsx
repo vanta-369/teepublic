@@ -24,7 +24,7 @@ const GROUPS: { title: string; items: { q: string; a: string }[] }[] = [
   {
     title: "Access & billing",
     items: [
-      { q: "How do I get access?", a: "Request access, verify your email, and an admin approves your account — then your free trial starts." },
+      { q: "How do I get access?", a: "Request access, verify your email, and an admin approves your account. Then choose a plan at checkout — new customers get a 7-day free trial that starts when they enter payment details." },
       { q: "How do I upgrade to Pro?", a: "Contact us and we'll enable Pro on your account." },
     ],
   },

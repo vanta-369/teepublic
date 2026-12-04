@@ -5,17 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import { DashHeader, Card } from "@/components/dashboard/DashBits";
 import { CheckoutButtons } from "@/components/dashboard/CheckoutButtons";
 import { getSubscription, paddleConfigured } from "@/lib/billing/paddleApi";
+import { asSelectablePlan, hasNeverSubscribed, planLabel, statusLabel } from "@/lib/accessLabel";
 
 export const metadata: Metadata = { title: "Subscription" };
 export const dynamic = "force-dynamic";
-
-const PLAN_LABEL: Record<string, string> = {
-  none: "No plan",
-  trial: "Free trial",
-  pro_monthly: "Pro (monthly)",
-  pro_quarterly: "Pro (3 months)",
-  pro_yearly: "Pro (yearly)",
-};
 
 const LIVE = ["trialing", "active", "past_due", "paused"];
 
@@ -32,12 +25,24 @@ function fmt(d: string | null | undefined): string | null {
   return d ? new Date(d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null;
 }
 
-export default async function SubscriptionPage() {
+export default async function SubscriptionPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const access = await getMyAccess();
   const supabase = await createClient();
 
+  // Plan picked on /pricing: ?plan= (fresh click -> open checkout right away)
+  // or the one saved on the account at signup (preselected, not auto-opened).
+  const params = await searchParams;
+  const urlPlan = asSelectablePlan(Array.isArray(params.plan) ? params.plan[0] : params.plan);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const savedPlan = asSelectablePlan(user?.user_metadata?.selected_plan);
+
   const status = access?.status ?? "trialing";
-  const plan = access?.plan ?? "none";
   const trialEnd = access?.trial_end ?? null;
   const daysLeft = trialEnd
     ? Math.max(0, Math.ceil((new Date(trialEnd).getTime() - Date.now()) / 86_400_000))
@@ -69,8 +74,8 @@ export default async function SubscriptionPage() {
   }
 
   const { data: eligible } = paddleSub ? { data: false } : await supabase.rpc("get_my_trial_eligibility");
-  const planLabel =
-    plan === "none" && (status === "active" || status === "trialing") ? "Complimentary access" : PLAN_LABEL[plan] ?? plan;
+  const trialEligible = eligible === true;
+  const neverSubscribed = hasNeverSubscribed(access);
 
   return (
     <>
@@ -79,15 +84,18 @@ export default async function SubscriptionPage() {
       <div className="grid gap-4 sm:grid-cols-2 mb-6">
         <Card>
           <p className="label">Current plan</p>
-          <p className="mt-2 text-2xl font-bold text-zinc-900 dark:text-zinc-100">{planLabel}</p>
+          <p className="mt-2 text-2xl font-bold text-zinc-900 dark:text-zinc-100">{planLabel(access)}</p>
         </Card>
         <Card>
           <p className="label">Status</p>
-          <p className="mt-2 text-2xl font-bold text-zinc-900 dark:text-zinc-100 capitalize">
-            {status.replace("_", " ")}
+          <p className="mt-2 text-2xl font-bold text-zinc-900 dark:text-zinc-100">
+            {statusLabel(access)}
           </p>
           {status === "trialing" && daysLeft !== null && (
             <p className="mt-1 text-sm text-warn-600 dark:text-warn-500">{daysLeft} days left in your trial</p>
+          )}
+          {neverSubscribed && trialEligible && (
+            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Start your free trial below.</p>
           )}
         </Card>
       </div>
@@ -123,7 +131,9 @@ export default async function SubscriptionPage() {
         </Card>
       ) : (
         <Card>
-          <h2 className="font-semibold text-zinc-900 dark:text-zinc-100">Upgrade to Pro</h2>
+          <h2 className="font-semibold text-zinc-900 dark:text-zinc-100">
+            {trialEligible ? "Start your free trial" : "Upgrade to Pro"}
+          </h2>
           <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
             {manual
               ? <>You have complimentary access{manual.current_period_end ? <> until {fmt(manual.current_period_end)}</> : null}. You can subscribe at any time.</>
@@ -133,7 +143,9 @@ export default async function SubscriptionPage() {
             clientToken={process.env.PADDLE_CLIENT_TOKEN ?? null}
             environment={process.env.PADDLE_ENVIRONMENT === "sandbox" ? "sandbox" : "production"}
             email={access?.email ?? null}
-            trialEligible={eligible === true}
+            trialEligible={trialEligible}
+            selectedPlan={urlPlan ?? savedPlan}
+            autoStart={urlPlan !== null}
           />
         </Card>
       )}

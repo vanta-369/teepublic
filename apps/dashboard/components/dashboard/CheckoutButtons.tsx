@@ -27,11 +27,18 @@ export function CheckoutButtons({
   environment,
   email,
   trialEligible,
+  selectedPlan = null,
+  autoStart = false,
 }: {
   clientToken: string | null;
   environment: string;
   email: string | null;
+  /** From get_my_trial_eligibility(); only changes the wording - the server picks the price. */
   trialEligible: boolean;
+  /** Plan chosen on /pricing (URL or saved at signup); highlighted. */
+  selectedPlan?: Plan | null;
+  /** Fresh click from /pricing: open that plan's checkout once on load. */
+  autoStart?: boolean;
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [busy, setBusy] = useState<Plan | null>(null);
@@ -87,7 +94,7 @@ export function CheckoutButtons({
         setError(
           d.error === "already_subscribed"
             ? "You already have a subscription. Reload this page to manage it."
-            : "Checkout is unavailable right now. Please try again, or contact us.",
+            : `Checkout is unavailable right now. Please try again, or contact us. (${d.error ?? `HTTP ${res.status}`})`,
         );
         return;
       }
@@ -102,6 +109,20 @@ export function CheckoutButtons({
       setBusy(null);
     }
   }
+
+  // A plan picked on /pricing opens its checkout once. The ?plan= is then
+  // removed from the URL so a reload doesn't reopen it.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || !selectedPlan || !clientToken || autoStarted.current) return;
+    autoStarted.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("plan");
+    window.history.replaceState(null, "", url.toString());
+    void start(selectedPlan);
+    // start() is stable enough for a one-shot; the ref guards re-runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, selectedPlan, clientToken]);
 
   if (activating) {
     return (
@@ -125,8 +146,8 @@ export function CheckoutButtons({
     <>
       {trialEligible && (
         <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-          Every plan starts with a 7-day free trial. Your card is collected now and first charged when
-          the trial ends - cancel before then and you pay nothing.
+          You&apos;re eligible for a 7-day free trial. It starts when you enter your payment details
+          at checkout; your card is first charged when the trial ends - cancel before then and you pay nothing.
         </p>
       )}
       <div className="mt-5 flex flex-wrap gap-2">
@@ -134,7 +155,7 @@ export function CheckoutButtons({
           <button
             key={p.plan}
             type="button"
-            className="btn-primary"
+            className={!selectedPlan || selectedPlan === p.plan ? "btn-primary" : "btn-ghost"}
             disabled={busy !== null}
             onClick={() => start(p.plan)}
           >

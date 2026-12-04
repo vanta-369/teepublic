@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { DASHBOARD_NAV } from "@/lib/nav";
+import { statusLabel } from "@/lib/accessLabel";
 
 export interface AccessLite {
   email: string | null;
@@ -43,8 +44,13 @@ function planChip(a: AccessLite) {
       return { label: "Trial", cls: "chip-warn" };
     }
     case "active": return { label: a.plan === "pro_yearly" ? "Pro (yearly)" : "Pro", cls: "chip-ok" };
-    case "expired":
-    case "cancelled": return { label: "Trial ended", cls: "chip-err" };
+    // An approved account that never had a trial/plan is "expired" for gating,
+    // but must read as "No subscription" - see lib/accessLabel.ts.
+    case "expired": {
+      const label = statusLabel({ status: a.status, plan: a.plan, trial_end: a.trialEnd } as Parameters<typeof statusLabel>[0]);
+      return { label, cls: label === "No subscription" ? "chip-mute" : "chip-err" };
+    }
+    case "cancelled": return { label: "Access ended", cls: "chip-err" };
     default: return { label: a.status, cls: "chip-mute" };
   }
 }

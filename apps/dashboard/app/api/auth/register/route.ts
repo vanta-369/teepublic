@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { emailConfirmRedirect } from "@/lib/authRedirect";
+import { asSelectablePlan } from "@/lib/accessLabel";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ function isValidEmail(email: string): boolean {
 }
 
 export async function POST(req: NextRequest) {
-  let body: { email?: unknown; password?: unknown };
+  let body: { email?: unknown; password?: unknown; plan?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
 
   const email = typeof body.email === "string" ? body.email.trim() : "";
   const password = typeof body.password === "string" ? body.password : "";
+  const plan = asSelectablePlan(body.plan);
 
   if (!isValidEmail(email)) {
     return NextResponse.json({ ok: false, error: "Enter a valid email address." }, { status: 400 });
@@ -39,7 +41,13 @@ export async function POST(req: NextRequest) {
     // The link lands on /auth/confirm, which verifies it and opens
     // /email-verified. Production always uses www.higgstee.com (never a
     // *.vercel.app URL); localhost keeps its own origin for dev.
-    options: { emailRedirectTo: emailConfirmRedirect(req.nextUrl.origin) },
+    // selected_plan: the plan picked on /pricing, kept on the account so it
+    // survives email verification and admin approval (a preference only -
+    // checkout re-validates the plan and decides the trial on the server).
+    options: {
+      emailRedirectTo: emailConfirmRedirect(req.nextUrl.origin),
+      ...(plan ? { data: { selected_plan: plan } } : {}),
+    },
   });
 
   if (error) {

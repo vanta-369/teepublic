@@ -52,6 +52,7 @@ const PUBLIC_PREFIXES = [
   "/terms",
   "/refund",
   "/checkout", // Paddle default payment link (?_ptxn=) - must work signed out
+  "/start", // pricing plan buttons: routes to signup or checkout (app/start/route.ts)
   "/email-verified", // shows link errors to signed-out visitors; success is checked server-side
   "/download-extension",
   "/signup",

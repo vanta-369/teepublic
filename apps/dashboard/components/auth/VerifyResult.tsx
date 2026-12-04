@@ -85,7 +85,8 @@ export function VerifyResult({
         <p className="mt-2 text-[15px] text-zinc-500 dark:text-zinc-400">Your Higgstee account is now active.</p>
         {awaitingApproval && (
           <p className="mt-4 rounded-lg bg-ink-800 px-4 py-3 text-sm text-zinc-600 dark:text-zinc-300">
-            An admin will approve your access shortly. Your 7-day free trial starts then.
+            An admin will approve your access shortly. Then you choose a plan - new customers get a
+            7-day free trial that starts when you enter payment details at checkout.
           </p>
         )}
         <a href="/dashboard" className="btn-primary mt-7 w-full py-3 text-[15px] font-semibold">

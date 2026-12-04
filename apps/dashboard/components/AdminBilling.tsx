@@ -273,3 +273,78 @@ export function AdminBilling({
     </div>
   );
 }
+
+// ── Production setup check (admin) ──────────────────────────────────────────
+// Shows which server variables THIS deployment actually sees (presence only)
+// and validates the price ids against Paddle. Nothing secret is returned.
+
+interface ConfigCheck {
+  ok: boolean;
+  environment: string;
+  vars: Record<string, boolean | string>;
+  apiKeyEnvironment: string | null;
+  clientTokenEnvironment: string | null;
+  prices: { key: string; set: boolean; ok?: boolean; error?: string; problems?: string[] }[];
+  problems: string[];
+}
+
+export function PaddleSetupCheck() {
+  const [data, setData] = useState<ConfigCheck | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = useCallback(async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch("/api/admin/billing?check=config", { cache: "no-store" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.ok) setErr(d.error || `HTTP ${res.status}`);
+      else setData(d.config as ConfigCheck);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => { void run(); }, [run]);
+
+  return (
+    <div className="surface p-4 space-y-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="label">Paddle setup ({data?.environment ?? "…"})</p>
+        {data && <span className={data.ok ? "chip-ok" : "chip-err"}>{data.ok ? "ready" : `${data.problems.length} problem(s)`}</span>}
+        <button className="btn-ghost ml-auto" disabled={busy} onClick={run}>{busy ? "Checking…" : "Re-check"}</button>
+      </div>
+      {err && <div className="chip-err">{err}</div>}
+      {data && (
+        <>
+          {data.problems.length > 0 && (
+            <ul className="space-y-1 text-danger-500">
+              {data.problems.map((p) => <li key={p}>• {p}</li>)}
+            </ul>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            {Object.entries(data.vars).map(([k, v]) => (
+              <span key={k} className={v === false ? "chip-err" : "chip-ok"}>
+                {k}{typeof v === "string" ? `: ${v}` : v ? " ✓" : " missing"}
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {data.prices.map((p) => (
+              <span key={p.key} className={!p.set ? "chip-mute" : p.ok ? "chip-ok" : "chip-err"}>
+                {p.key}{!p.set ? " not set" : p.ok ? " ✓" : " ✗"}
+              </span>
+            ))}
+          </div>
+          <p className="text-zinc-500">
+            Not checkable here: transaction write permission on the API key (needed to open checkout),
+            Paddle domain approval, and the default payment link - the first real checkout confirms those.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

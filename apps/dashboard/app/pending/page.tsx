@@ -52,8 +52,8 @@ export default async function PendingPage() {
               </li>
               <li className="flex gap-2">
                 <span className="text-accent-400 mt-0.5">→</span>
-                Once approved, you&apos;ll land directly on the uploader after your
-                next sign-in.
+                Once approved, sign in and choose a plan. New customers get a 7-day
+                free trial that starts when you enter payment details at checkout.
               </li>
               <li className="flex gap-2">
                 <span className="text-accent-400 mt-0.5">→</span>

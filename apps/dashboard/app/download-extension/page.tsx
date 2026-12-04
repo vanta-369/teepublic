@@ -15,7 +15,7 @@ const INSTALL_STEPS = [
 const TROUBLESHOOTING = [
   { q: "Extension shows “not connected”", a: "Open the side panel and sign in with your Higgstee email and password. Make sure you're signed in to the same account as your dashboard." },
   { q: "Wrong account", a: "Sign out in the side panel and sign back in with the correct account." },
-  { q: "“Access denied” or pending approval", a: "Your account may still be awaiting admin approval or your trial may have ended. Check your Subscription page in the dashboard." },
+  { q: "“Access denied” or pending approval", a: "Your account may still be awaiting admin approval, or it may not have an active trial or subscription. Check your Subscription page in the dashboard." },
   { q: "Still stuck?", a: "Reinstall the extension, or contact support and we'll help — including a manual install if your setup requires it." },
 ];
 

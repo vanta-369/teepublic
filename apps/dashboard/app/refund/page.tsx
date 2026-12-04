@@ -13,7 +13,7 @@ const SECTIONS: { h: string; p: React.ReactNode }[] = [
   },
   {
     h: "Free trial",
-    p: "Every plan starts with a 7-day free trial. You are not charged during the trial, and if you cancel before it ends you will not be charged at all.",
+    p: "New customers get a 7-day free trial, one per customer. It starts when you enter your payment details at checkout. You are not charged during the trial, and if you cancel before it ends you will not be charged at all.",
   },
   {
     h: "How to ask for a refund",

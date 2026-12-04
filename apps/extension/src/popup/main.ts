@@ -185,12 +185,17 @@ async function renderAccess(): Promise<void> {
   setStartEnabled(canRun);
 
   badge.className = "badge " + (canRun ? "ok" : access.status === "suspended" ? "err" : "warn");
-  badge.textContent = access.is_admin ? "admin" : access.status;
+  // An approved account that never had a trial/plan is "expired" for gating
+  // but reads as "no subscription" (same rule as the dashboard's accessLabel).
+  const neverSubscribed = access.status === "expired" && access.plan === "none" && !access.trial_end;
+  badge.textContent = access.is_admin ? "admin" : neverSubscribed ? "no subscription" : access.status;
 
   if (!canRun && !access.is_admin) {
     const origin = (await SettingsStore.get()).dashboardOrigin || "https://www.higgstee.com";
     upgrade.hidden = false;
-    upgrade.href = origin.replace(/\/+$/, "") + "/trial-expired";
+    // Middleware routes from here: checkout for accounts that may subscribe,
+    // the right state page (pending / suspended / ended) for everyone else.
+    upgrade.href = origin.replace(/\/+$/, "") + "/dashboard/subscription";
   } else {
     upgrade.hidden = true;
   }

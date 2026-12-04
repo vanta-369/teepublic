@@ -16,7 +16,7 @@ const SECTIONS = [
   },
   {
     h: "The service",
-    p: "Higgstee helps you prepare product listings and upload them to supported platforms via a browser extension. Access requires an approved account and, after the trial, an active plan.",
+    p: "Higgstee helps you prepare product listings and upload them to supported platforms via a browser extension. Access requires an approved account and an active free trial or paid plan.",
   },
   {
     h: "Acceptable use",
@@ -28,7 +28,7 @@ const SECTIONS = [
   },
   {
     h: "Plans & payment",
-    p: `${BRAND} is sold as a subscription: 1 month (US$9.99), 3 months (US$24.99) or 1 year (US$99.99). Every plan starts with a 7-day free trial. When the trial ends, your plan is charged and then renews automatically at the end of each period until you cancel. Prices are in US dollars; sales tax or VAT is added where it applies.`,
+    p: `${BRAND} is sold as a subscription: 1 month (US$9.99), 3 months (US$24.99) or 1 year (US$99.99). New customers get a 7-day free trial, one per customer, which starts when you enter your payment details at checkout. Your plan is charged when the trial ends (or at checkout, if you are not eligible for a trial) and then renews automatically at the end of each period until you cancel. Prices are in US dollars; sales tax or VAT is added where it applies.`,
   },
   {
     h: "Payment processing",

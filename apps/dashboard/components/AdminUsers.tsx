@@ -8,7 +8,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { AdminBilling } from "@/components/AdminBilling";
+import { AdminBilling, PaddleSetupCheck } from "@/components/AdminBilling";
 
 interface AdminUser {
   id: string;
@@ -79,6 +79,7 @@ export function AdminUsers() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [billingFor, setBillingFor] = useState<string | null>(null);
+  const [showSetup, setShowSetup] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -231,8 +232,13 @@ export function AdminUsers() {
             {f.label} <span className="opacity-60">({counts[f.key]})</span>
           </button>
         ))}
-        <button className="btn-ghost ml-auto" onClick={load}>Refresh</button>
+        <button className="btn-ghost ml-auto" onClick={() => setShowSetup((s) => !s)}>
+          {showSetup ? "Hide Paddle setup" : "Check Paddle setup"}
+        </button>
+        <button className="btn-ghost" onClick={load}>Refresh</button>
       </div>
+
+      {showSetup && <PaddleSetupCheck />}
 
       <div className="surface overflow-x-auto">
         <table className="w-full text-sm">
@@ -274,7 +280,15 @@ export function AdminUsers() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    {u.is_admin ? <span className="chip-ok">admin</span> : <StatusChip status={u.effective_status} />}
+                    {u.is_admin ? (
+                      <span className="chip-ok">admin</span>
+                    ) : (
+                      // Approved but never had a trial/plan: gating says "expired",
+                      // but it's simply "no subscription" yet.
+                      <StatusChip
+                        status={u.effective_status === "expired" && u.plan === "none" && !u.trial_end ? "no_subscription" : u.effective_status}
+                      />
+                    )}
                   </td>
                   <td className="px-4 py-3 text-zinc-400 font-mono">{fmtDate(u.approved_at)}</td>
                   {/* trial_end is only meaningful while the plan IS a trial. compute_access()

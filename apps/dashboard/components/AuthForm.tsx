@@ -6,20 +6,33 @@ import Link from "next/link";
 type Mode = "login" | "register";
 
 // Single form used by both /signin (mode="login") and /signup (mode="register").
-// Sign-up is a REQUEST ACCESS flow — there is no instant trial; access begins
-// after email verification + admin approval.
+// Sign-up is a REQUEST ACCESS flow: verify email -> admin approval -> choose a
+// plan at checkout. The 7-day free trial (first-time customers only) starts
+// only when the customer enters payment details in Paddle checkout.
+//
+// ?plan= (from /pricing via /start) is carried along: sent with the signup so
+// it is saved on the account, and on sign-in it lands on that plan's checkout.
 //
 // NOTE: we read ?next= from window (not useSearchParams) so this component is
 // server-rendered and visible immediately, instead of being forced client-only
 // behind a Suspense boundary that stays blank if hydration is disrupted.
+const PLANS = ["pro_monthly", "pro_quarterly", "pro_yearly"];
+
 export function AuthForm({ mode }: { mode: Mode }) {
   const isRegister = mode === "register";
 
   const [next, setNext] = useState("/dashboard");
+  const [plan, setPlan] = useState<string | null>(null);
   useEffect(() => {
-    const n = new URLSearchParams(window.location.search).get("next");
+    const params = new URLSearchParams(window.location.search);
+    const p = params.get("plan");
+    const chosen = p && PLANS.includes(p) ? p : null;
+    setPlan(chosen);
+    const n = params.get("next");
     if (n) setNext(n);
+    else if (chosen) setNext(`/dashboard/subscription?plan=${chosen}`);
   }, []);
+  const planQuery = plan ? `?plan=${plan}` : "";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +54,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
       const res = await fetch(`/api/auth/${mode}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(isRegister && plan ? { email, password, plan } : { email, password }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -71,7 +84,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         </h2>
         <p className="text-sm text-zinc-400 mt-1">
           {isRegister
-            ? "Create your Higgstee account — access starts after approval."
+            ? "Create your Higgstee account. Once it's approved, you choose a plan."
             : "Access your Higgstee dashboard."}
         </p>
       </div>
@@ -134,8 +147,9 @@ export function AuthForm({ mode }: { mode: Mode }) {
 
         {isRegister && (
           <p className="text-xs text-zinc-500">
-            After signing up you&apos;ll verify your email, then an admin approves your
-            account and your trial begins.
+            After signing up you&apos;ll verify your email and an admin approves your
+            account. Then you choose a plan at checkout - new customers get a 7-day free
+            trial that starts when they enter payment details.
           </p>
         )}
 
@@ -151,14 +165,14 @@ export function AuthForm({ mode }: { mode: Mode }) {
         {isRegister ? (
           <>
             Already have an account?{" "}
-            <Link href="/signin" className="text-accent-400 hover:text-accent-300 underline underline-offset-2">
+            <Link href={`/signin${planQuery}`} className="text-accent-400 hover:text-accent-300 underline underline-offset-2">
               Sign in
             </Link>
           </>
         ) : (
           <>
             No account yet?{" "}
-            <Link href="/signup" className="text-accent-400 hover:text-accent-300 underline underline-offset-2">
+            <Link href={`/signup${planQuery}`} className="text-accent-400 hover:text-accent-300 underline underline-offset-2">
               Request access
             </Link>
           </>

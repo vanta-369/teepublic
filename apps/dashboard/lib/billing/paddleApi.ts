@@ -48,7 +48,7 @@ export async function paddleRequest<T = unknown>(
 }
 
 /** Paddle ids are opaque prefixed tokens; refuse anything else in a URL path. */
-export function assertPaddleId(id: unknown, prefix: "sub" | "ctm" | "txn"): string {
+export function assertPaddleId(id: unknown, prefix: "sub" | "ctm" | "txn" | "pri"): string {
   if (typeof id !== "string" || !new RegExp(`^${prefix}_[a-z0-9]{10,40}$`).test(id)) {
     throw new PaddleApiError(400, `invalid ${prefix} id`);
   }
@@ -77,6 +77,17 @@ export interface PaddleTransaction {
   currency_code: string;
   details?: { totals?: { grand_total?: string; total?: string } };
 }
+
+export interface PaddlePrice {
+  id: string;
+  status: string;
+  billing_cycle: { interval: string; frequency: number } | null;
+  trial_period: { interval: string; frequency: number } | null;
+  unit_price?: { amount: string; currency_code: string };
+}
+
+export const getPrice = (id: string) =>
+  paddleRequest<PaddlePrice>("GET", `/prices/${assertPaddleId(id, "pri")}`);
 
 export const getSubscription = (id: string) =>
   paddleRequest<PaddleSubscription>("GET", `/subscriptions/${assertPaddleId(id, "sub")}`);
