@@ -7,7 +7,8 @@
 //
 // Paddle.js is loaded and initialised once per page. Initialize() is also what
 // makes Paddle.js open a checkout automatically when the URL carries
-// ?_ptxn=<transaction id> (Paddle's "default payment link" flow).
+// ?_ptxn=<transaction id> (Paddle's "default payment link" flow) - with the
+// inline settings passed here, that checkout opens embedded in the page.
 //
 // Nothing here grants access. A `checkout.completed` event only tells the UI
 // what to say; access is switched on by the signed webhook -> database path.
@@ -20,7 +21,11 @@ export interface PaddleEvent {
 
 export interface PaddleGlobal {
   Environment: { set: (env: string) => void };
-  Initialize: (opts: { token: string; eventCallback?: (e: PaddleEvent) => void }) => void;
+  Initialize: (opts: {
+    token: string;
+    checkout?: { settings: InlineCheckoutSettings };
+    eventCallback?: (e: PaddleEvent) => void;
+  }) => void;
   Checkout: { open: (opts: Record<string, unknown>) => void; close?: () => void };
 }
 
@@ -28,6 +33,55 @@ declare global {
   interface Window {
     Paddle?: PaddleGlobal;
   }
+}
+
+// ── Inline checkout ─────────────────────────────────────────────────────────
+// Paddle renders its checkout (email, country, card) in its OWN iframe inside
+// the element with class FRAME_TARGET. Card details are typed into Paddle's
+// frame and never touch our page, our server or our database.
+// Settings are Paddle.js v2's documented inline options.
+
+export const FRAME_TARGET = "higgstee-checkout-frame";
+
+export interface InlineCheckoutSettings {
+  displayMode: "inline";
+  frameTarget: string;
+  frameInitialHeight: number;
+  frameStyle: string;
+  variant: "multi-page" | "one-page";
+  theme: "dark" | "light";
+  allowLogout?: boolean;
+}
+
+/** Inline settings matched to the site's current light/dark mode. */
+export function inlineCheckoutSettings(): InlineCheckoutSettings {
+  const dark = typeof document === "undefined" || document.documentElement.classList.contains("dark");
+  return {
+    displayMode: "inline",
+    frameTarget: FRAME_TARGET,
+    frameInitialHeight: 450, // Paddle's recommended minimum
+    frameStyle: "width: 100%; min-width: 312px; background-color: transparent; border: none;",
+    variant: "multi-page", // "Your details" -> "Payment", as in Paddle's hosted flow
+    theme: dark ? "dark" : "light",
+    allowLogout: false, // the customer email is fixed to the signed-in account
+  };
+}
+
+/** The subset of Paddle.js checkout event data the order summary shows. */
+export interface PaddleCheckoutData {
+  transaction_id?: string;
+  currency_code?: string;
+  customer?: { email?: string | null } | null;
+  items?: {
+    price_name?: string | null;
+    product?: { name?: string | null; description?: string | null; image_url?: string | null } | null;
+    billing_cycle?: { interval: string; frequency: number } | null;
+    trial_period?: { interval: string; frequency: number } | null;
+    totals?: { subtotal?: number; tax?: number; total?: number } | null;
+    recurring_totals?: { subtotal?: number; tax?: number; total?: number } | null;
+  }[];
+  totals?: { subtotal?: number; tax?: number; discount?: number; total?: number } | null;
+  recurring_totals?: { subtotal?: number; tax?: number; total?: number } | null;
 }
 
 export const PADDLE_JS_URL = "https://cdn.paddle.com/paddle/v2/paddle.js";
@@ -47,7 +101,12 @@ export function onPaddleEvent(fn: (e: PaddleEvent) => void): () => void {
  * Load + initialise Paddle.js once. `environment` is "sandbox" or anything
  * else for live. Rejects if the script cannot load (offline, ad blocker).
  */
-export function loadPaddle(token: string, environment: string): Promise<PaddleGlobal> {
+export function loadPaddle(
+  token: string,
+  environment: string,
+  /** Default checkout settings, e.g. inline - also used for ?_ptxn auto-open. */
+  checkoutSettings?: InlineCheckoutSettings,
+): Promise<PaddleGlobal> {
   if (ready) return ready;
   ready = new Promise<PaddleGlobal>((resolve, reject) => {
     const init = () => {
@@ -60,6 +119,7 @@ export function loadPaddle(token: string, environment: string): Promise<PaddleGl
         if (environment === "sandbox") P.Environment.set("sandbox");
         P.Initialize({
           token,
+          ...(checkoutSettings ? { checkout: { settings: checkoutSettings } } : {}),
           eventCallback: (e) => listeners.forEach((fn) => fn(e)),
         });
         resolve(P);

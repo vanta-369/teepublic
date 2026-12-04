@@ -32,6 +32,8 @@ const HOME = "/dashboard";
 // Checkout lives here. An 'expired' account (approved, but no current trial or
 // subscription) may open it to subscribe; nothing else in the app.
 const SUBSCRIBE = "/dashboard/subscription";
+// The payment page (inline Paddle checkout). Same rule as SUBSCRIBE.
+const PAYMENT = "/subscribe";
 
 // Pages that exist only to explain a blocked state. A user is allowed to see
 // exactly the one that matches their status, and nothing else.
@@ -178,6 +180,6 @@ export async function updateSession(request: NextRequest) {
   // Blocked: allow ONLY the state page that matches their status - plus
   // checkout for an expired (never a rejected/cancelled) account.
   if (pathname === target) return supabaseResponse;
-  if (access?.status === "expired" && pathname === SUBSCRIBE) return supabaseResponse;
+  if (access?.status === "expired" && (pathname === SUBSCRIBE || pathname === PAYMENT)) return supabaseResponse;
   return redirectTo(target);
 }

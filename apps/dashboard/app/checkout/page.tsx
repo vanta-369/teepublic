@@ -7,7 +7,8 @@
 //
 //   no _ptxn            -> redirect to /pricing
 //   malformed _ptxn     -> "invalid link" message (Paddle.js is not loaded)
-//   valid _ptxn         -> Paddle.js initialised, checkout opens automatically
+//   valid _ptxn         -> Paddle.js initialised, checkout opens automatically,
+//                          embedded inline in this page (no overlay)
 //
 // Only the public client-side token and the environment name reach the
 // browser. Access is never granted from here; the signed webhook does that.
@@ -56,26 +57,38 @@ export default async function CheckoutPage({
 
   return (
     <SiteShell>
-      <div className="min-h-[60vh] grid place-items-center px-4 py-16">
-        <div className="w-full max-w-lg">
+      {!TRANSACTION_ID_RE.test(ptxn) || !clientToken ? (
+        <div className="min-h-[60vh] grid place-items-center px-4 py-16">
+          <div className="w-full max-w-lg">
           {!TRANSACTION_ID_RE.test(ptxn) ? (
             <Notice
               title="This payment link isn't valid"
               body="The link is incomplete or has been changed. Open it again from your email, or choose a plan on our pricing page."
             />
-          ) : !clientToken ? (
+          ) : (
             <Notice
               title="Checkout is unavailable right now"
               body="Online payment is temporarily unavailable. Please try again later or contact us."
             />
-          ) : (
-            <PaymentLinkCheckout transactionId={ptxn} clientToken={clientToken} environment={environment} />
           )}
           <p className="mt-5 text-center text-xs text-zinc-500">
             Our order process is conducted by our online reseller Paddle.com, the Merchant of Record for all our orders.
           </p>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="mx-auto max-w-6xl px-5 pt-12 pb-16">
+          <div className="mb-10 text-center">
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-900 dark:text-zinc-100">
+              Complete your <span className="text-accent-600 dark:text-accent-400">payment</span>
+            </h1>
+            <p className="mt-3 text-base sm:text-lg text-zinc-500 dark:text-zinc-400">
+              Payments are processed securely by Paddle.com, our Merchant of Record.
+            </p>
+          </div>
+          <PaymentLinkCheckout transactionId={ptxn} clientToken={clientToken} environment={environment} />
+        </div>
+      )}
     </SiteShell>
   );
 }

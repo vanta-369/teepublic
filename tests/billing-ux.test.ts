@@ -73,3 +73,53 @@ test("the admin setup check reports presence only, never a secret value", () => 
   assert.match(route, /check"\) === "config"[\s\S]*?configCheck/);
   assert.ok(route.indexOf("adminClient()") < route.indexOf('get("check")'));
 });
+
+// ── Inline checkout (/subscribe and /checkout) ──────────────────────────────
+
+import { FRAME_TARGET, inlineCheckoutSettings } from "@/lib/billing/paddleJs";
+
+test("checkout is embedded inline with Paddle's documented settings", () => {
+  const s = inlineCheckoutSettings();
+  assert.equal(s.displayMode, "inline");
+  assert.equal(s.frameTarget, FRAME_TARGET);
+  assert.ok(s.frameInitialHeight >= 450);
+  assert.match(s.frameStyle, /min-width:\s*312px/);
+  for (const f of ["components/billing/PlanCheckout.tsx", "components/site/PaymentLinkCheckout.tsx"]) {
+    assert.match(src(f), /inlineCheckoutSettings\(\)/, f);
+    assert.match(src(f), /settings/, f);
+  }
+  // The frame target element is always rendered by the shared layout.
+  assert.match(src("components/billing/CheckoutLayout.tsx"), /className=\{`\$\{FRAME_TARGET\}/);
+});
+
+test("our pages never collect card details - Paddle's iframe does", () => {
+  for (const f of [
+    "components/billing/CheckoutLayout.tsx",
+    "components/billing/PlanCheckout.tsx",
+    "components/site/PaymentLinkCheckout.tsx",
+    "app/subscribe/page.tsx",
+  ]) {
+    const s = src(f);
+    assert.doesNotMatch(s, /<input|<form|card_?number|cvc|cvv/i, f);
+    assert.doesNotMatch(s, /PADDLE_API_KEY|PADDLE_WEBHOOK_SECRET|PADDLE_CHECKOUT_BINDING_SECRET|SUPABASE_SERVICE_ROLE_KEY/, f);
+  }
+});
+
+test("/subscribe creates the transaction on the server and grants nothing client-side", () => {
+  const c = src("components/billing/PlanCheckout.tsx");
+  assert.match(c, /fetch\("\/api\/billing\/checkout"/);
+  assert.match(c, /transactionId: d\.transactionId/);
+  // On completion it only polls the server's access state.
+  assert.match(c, /"checkout\.completed"[\s\S]*?waitForAccess/);
+  assert.match(c, /rpc\("get_my_access"\)/);
+  assert.doesNotMatch(c, /\.rpc\("(admin_|paddle_)/);
+});
+
+test("/subscribe is gated by middleware (not public); expired accounts may reach it", () => {
+  const mw = src("lib/supabase/middleware.ts");
+  const list = mw.slice(mw.indexOf("const PUBLIC_PREFIXES"), mw.indexOf("];", mw.indexOf("const PUBLIC_PREFIXES")));
+  assert.doesNotMatch(list, /"\/subscribe"/);
+  assert.match(mw, /const PAYMENT = "\/subscribe"/);
+  assert.match(mw, /access\?\.status === "expired" && \(pathname === SUBSCRIBE \|\| pathname === PAYMENT\)/);
+  assert.match(src("app/start/route.ts"), /plan \? "\/subscribe"/);
+});

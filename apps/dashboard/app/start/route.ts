@@ -3,7 +3,7 @@
 // Where the pricing page's plan buttons point.
 //   signed out -> /signup?plan=X   (the plan is saved on the account at signup
 //                                   and survives email verification + approval)
-//   signed in  -> /dashboard/subscription?plan=X  (middleware still applies:
+//   signed in  -> /subscribe?plan=X  (the payment page; middleware still applies:
 //                 unverified / unapproved / suspended accounts are routed to
 //                 their state page, never to checkout)
 //
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   if (!user) {
     url.pathname = "/signup";
   } else {
-    url.pathname = "/dashboard/subscription";
+    url.pathname = plan ? "/subscribe" : "/dashboard/subscription";
     // Remember the choice on the account too: if the account is still
     // pending verification/approval, middleware drops the query string on its
     // way to the state page, and this is what preselects it later.

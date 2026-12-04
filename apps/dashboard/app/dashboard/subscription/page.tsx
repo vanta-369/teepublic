@@ -141,8 +141,6 @@ export default async function SubscriptionPage({
           </p>
           <CheckoutButtons
             clientToken={process.env.PADDLE_CLIENT_TOKEN ?? null}
-            environment={process.env.PADDLE_ENVIRONMENT === "sandbox" ? "sandbox" : "production"}
-            email={access?.email ?? null}
             trialEligible={trialEligible}
             selectedPlan={urlPlan ?? savedPlan}
             autoStart={urlPlan !== null}
