@@ -151,3 +151,40 @@ test("the admin table shows days left next to trialing and refreshes after billi
   assert.match(ui, /const load = useCallback\(async \(\) => \{\s*setError\(null\);\s*void loadPaddle\(\);/);
   assert.match(ui, /Next billing/);
 });
+
+// ── Manage days ─────────────────────────────────────────────────────────────
+
+import { newEndDate, remainingDays } from "@/lib/adminDays";
+
+test("manage-days date maths", () => {
+  const now = new Date("2026-12-04T12:00:00Z");
+  const end = new Date("2026-12-11T12:00:00Z");
+  const day = 86_400_000;
+  assert.equal(newEndDate("add", end, 3, null, now)?.getTime(), end.getTime() + 3 * day);
+  // Adding to an ended grant counts from now, not from the old end.
+  assert.equal(newEndDate("add", new Date("2026-11-01T00:00:00Z"), 2, null, now)?.getTime(), now.getTime() + 2 * day);
+  assert.equal(newEndDate("subtract", end, 2, null, now)?.getTime(), end.getTime() - 2 * day);
+  assert.equal(newEndDate("subtract", null, 2, null, now), null);
+  assert.equal(newEndDate("set_remaining", end, 5, null, now)?.getTime(), now.getTime() + 5 * day);
+  assert.equal(newEndDate("end_now", end, null, null, now)?.getTime(), now.getTime());
+  for (const bad of [0, -1, NaN, 4000]) assert.equal(newEndDate("add", end, bad, null, now), null);
+  assert.equal(newEndDate("set_date", end, null, "not-a-date", now), null);
+  assert.equal(remainingDays(end, now), 7);
+  assert.equal(remainingDays(now, now), 0);
+});
+
+test("manage days keeps access and billing apart, and confirms billing changes", () => {
+  const m = src("components/admin/ManageDaysModal.tsx");
+  assert.match(m, /rpc\("admin_adjust_manual_access"/);
+  // Paddle trials move only through the server route (Paddle's API) ...
+  assert.match(m, /action: cancelsPaddle \? "cancel_now" : "set_trial_end"/);
+  // ... behind an explicit acknowledgement, with the new charge date shown.
+  assert.match(m, /canSubmit = !problem && !busy && \(!billing \|\| ack\)/);
+  assert.match(m, /first charge date in Paddle to/);
+  // Paid subscriptions are never re-dated: no other Paddle action is reachable here.
+  assert.doesNotMatch(m, /"(pause|resume|cancel_at_period_end|undo_scheduled_change)"/);
+  // Custom modal, no native prompts.
+  assert.doesNotMatch(m, /window\.(prompt|confirm|alert)/);
+  // The server keeps the adjustment context in the audit entry.
+  assert.match(src("app/api/admin/billing/route.ts"), /context: audit/);
+});

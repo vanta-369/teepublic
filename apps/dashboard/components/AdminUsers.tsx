@@ -9,6 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { AdminBilling, PaddleSetupCheck } from "@/components/AdminBilling";
+import { ManageDaysModal } from "@/components/admin/ManageDaysModal";
 
 interface AdminUser {
   id: string;
@@ -110,6 +111,11 @@ export function AdminUsers() {
   const [paddle, setPaddle] = useState<Record<string, PaddleSummary>>({});
   const [paddleError, setPaddleError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [daysFor, setDaysFor] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Bumped on every reload so an open Billing panel refetches too (it used to
+  // keep showing "No manual grants" after a grant made from the table).
+  const [version, setVersion] = useState(0);
 
   // Paddle's own trial-end / next-billing timestamps, read live by the server.
   const loadPaddle = useCallback(async () => {
@@ -149,6 +155,7 @@ export function AdminUsers() {
       return;
     }
     setUsers((data as AdminUser[]) ?? []);
+    setVersion((v) => v + 1);
     setLoading(false);
   }, [supabase, loadPaddle]);
 
@@ -299,6 +306,26 @@ export function AdminUsers() {
 
       {showSetup && <PaddleSetupCheck />}
 
+      {(() => {
+        const u = daysFor ? users.find((x) => x.id === daysFor) : null;
+        return u ? (
+          <ManageDaysModal
+            user={u}
+            paddle={paddle[u.id]}
+            onClose={() => setDaysFor(null)}
+            onDone={(m) => {
+              setDaysFor(null);
+              setNotice(m);
+              void load();
+            }}
+          />
+        ) : null;
+      })()}
+
+      {notice && (
+        <div className="chip-ok cursor-pointer" onClick={() => setNotice(null)}>{notice}</div>
+      )}
+
       {paddleError && (
         <div className="chip-warn">Live Paddle dates unavailable ({paddleError}) - showing the last webhook-synced dates.</div>
       )}
@@ -400,6 +427,11 @@ export function AdminUsers() {
                             {busy ? "…" : "Restore"}
                           </button>
                         )}
+                        {u.approved && !suspended && (
+                          <button className="btn-ghost" disabled={busy} onClick={() => { setNotice(null); setDaysFor(u.id); }}>
+                            Manage days
+                          </button>
+                        )}
                         <button className="btn-ghost" disabled={busy} onClick={() => setBillingFor(open ? null : u.id)}>
                           {open ? "Hide billing" : "Billing"}
                         </button>
@@ -416,6 +448,7 @@ export function AdminUsers() {
                         email={u.email}
                         legacyTrialEnd={u.plan === "trial" ? u.trial_end : null}
                         onChanged={load}
+                        refreshKey={version}
                       />
                     </td>
                   </tr>

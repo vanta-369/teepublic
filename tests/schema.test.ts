@@ -209,7 +209,7 @@ test("no migration after 0008 creates a table holding listing content", () => {
 
 test("0012 rules hold in the latest compute_access: an ended paid plan expires, the stored status never grants", () => {
   const latest = files.filter((f) => /create or replace function public\.compute_access/.test(sql(f))).pop();
-  assert.equal(latest, "0017_admin_billing_controls.sql", "compute_access must be (re)defined last by 0017");
+  assert.equal(latest, "0018_access_sources_and_day_adjustments.sql", "compute_access must be (re)defined last by 0018");
   const exec = executable(sql(latest!));
   const branches = exec.slice(exec.indexOf("eff := case"), exec.indexOf("end;", exec.indexOf("eff := case")));
   // A pro plan with no current period is expired...
@@ -293,4 +293,36 @@ test("0014: record_project_upload_failure moves the caller's own project by 1 on
   assert.match(fn, /get diagnostics touched = row_count/);
   assert.match(fn, /if touched = 0 then/);
   assert.match(exec, /grant execute on function public\.record_project_upload_failure\(uuid, int\) to authenticated/);
+});
+
+// ── 0018: Paddle status reported separately; manual day adjustments ─────────
+
+const M18 = files.includes("0018_access_sources_and_day_adjustments.sql")
+  ? executable(sql("0018_access_sources_and_day_adjustments.sql"))
+  : "";
+
+test("0018: a current Paddle row is what compute_access reports, ahead of a manual grant", () => {
+  const fn = M18.slice(M18.indexOf("create or replace function public.compute_access"), M18.indexOf("end; $$;"));
+  // Provider first: a manual grant (always 'active') can no longer hide a Paddle 'trialing'.
+  assert.match(fn, /order by \(s\.provider <> 'manual'\) desc, \(s\.status = 'active'\) desc/);
+  // Any current row still grants - a shorter manual grant cannot shorten Paddle access.
+  assert.match(fn, /paid_ok := sub_status is not null;/);
+});
+
+test("0018: admin_adjust_manual_access only ever touches manual rows and is audited", () => {
+  const fn = M18.slice(M18.indexOf("create or replace function public.admin_adjust_manual_access"));
+  assert.match(fn, /if not public\.is_admin\(\) then raise exception/);
+  assert.match(fn, /log_activity\(target, 'admin\.adjust_access'/);
+  assert.ok(!/update public\.profiles|delete from/i.test(fn), "must not touch profiles or delete rows");
+  for (const m of fn.matchAll(/update public\.subscriptions[\s\S]*?;/g)) {
+    assert.match(m[0], /provider = 'manual'/, "every subscriptions update is limited to manual rows");
+  }
+  const inserts = [...fn.matchAll(/insert into public\.subscriptions[\s\S]*?;/g)];
+  assert.equal(inserts.length, 1);
+  assert.match(inserts[0][0], /'manual'/);
+});
+
+test("0018 modifies no data outside its functions", () => {
+  const outside = M18.replace(/\$\$[\s\S]*?\$\$/g, "");
+  assert.ok(!/\b(update|delete|insert|drop|truncate|alter)\b/i.test(outside), "0018 must only (re)define functions");
 });

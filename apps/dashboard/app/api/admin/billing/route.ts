@@ -291,7 +291,7 @@ export async function POST(req: NextRequest) {
   if ("response" in ctx) return ctx.response;
 
   const body = (await req.json().catch(() => null)) as
-    | { user?: unknown; subscription?: unknown; action?: unknown; until?: unknown }
+    | { user?: unknown; subscription?: unknown; action?: unknown; until?: unknown; audit?: unknown }
     | null;
   const user = typeof body?.user === "string" && UUID_RE.test(body.user) ? body.user : null;
   const subscription = typeof body?.subscription === "string" ? body.subscription : null;
@@ -312,8 +312,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "subscription_not_found" }, { status: 404 });
   }
 
+  // Optional context from the "Manage days" modal, kept in the audit entry.
+  // Whitelisted shape only; it never changes what is sent to Paddle.
+  const rawAudit = (body?.audit ?? null) as { op?: unknown; days?: unknown; from?: unknown; reason?: unknown } | null;
+  const audit: Record<string, unknown> = {};
+  if (rawAudit && typeof rawAudit === "object") {
+    if (typeof rawAudit.op === "string" && /^[a-z_]{1,20}$/.test(rawAudit.op)) audit.op = rawAudit.op;
+    if (typeof rawAudit.days === "number" && Number.isFinite(rawAudit.days) && Math.abs(rawAudit.days) <= 3650) audit.days = rawAudit.days;
+    if (typeof rawAudit.from === "string" && !Number.isNaN(Date.parse(rawAudit.from))) audit.from = new Date(rawAudit.from).toISOString();
+    if (typeof rawAudit.reason === "string") audit.reason = rawAudit.reason.slice(0, 200);
+  }
+
   try {
     let until: Date | null = null;
+    let before: string | null = null;
     switch (action) {
       case "cancel_at_period_end":
         await cancelSubscription(subscription, "next_billing_period");
@@ -339,6 +351,7 @@ export async function POST(req: NextRequest) {
         if (live.status !== "trialing") {
           return NextResponse.json({ ok: false, error: "subscription is not trialing" }, { status: 409 });
         }
+        before = live.next_billed_at;
         await setTrialEnd(subscription, until);
         break;
       }
@@ -347,7 +360,12 @@ export async function POST(req: NextRequest) {
     await ctx.supabase.rpc("admin_log_billing_action", {
       target: user,
       p_action: action,
-      p_details: { subscription_id: subscription, ...(until ? { until: until.toISOString() } : {}) },
+      p_details: {
+        subscription_id: subscription,
+        ...(until ? { until: until.toISOString() } : {}),
+        ...(before ? { before } : {}),
+        ...(Object.keys(audit).length ? { context: audit } : {}),
+      },
     });
 
     return NextResponse.json({ ok: true, pending: "Paddle accepted the change; status updates when its webhook arrives." });

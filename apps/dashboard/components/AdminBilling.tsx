@@ -55,12 +55,15 @@ export function AdminBilling({
   email,
   legacyTrialEnd,
   onChanged,
+  refreshKey = 0,
 }: {
   userId: string;
   email: string | null;
   /** Set only while the user is on the old app trial (plan = 'trial'). */
   legacyTrialEnd: string | null;
   onChanged: () => void;
+  /** Changes whenever the admin table reloads: refetch so this panel never goes stale. */
+  refreshKey?: number;
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [subs, setSubs] = useState<SubRow[]>([]);
@@ -84,7 +87,7 @@ export function AdminBilling({
     setLoading(false);
   }, [userId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, refreshKey]);
 
   async function act(fn: () => Promise<string | null>, confirmMsg?: string, okText = "Done.") {
     if (confirmMsg && !window.confirm(confirmMsg)) return;
