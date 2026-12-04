@@ -66,6 +66,7 @@ export interface PaddleSubscription {
   scheduled_change: { action: string; effective_at: string; resume_at: string | null } | null;
   management_urls?: { update_payment_method: string | null; cancel: string } | null;
   billing_cycle?: { interval: string; frequency: number };
+  items?: { trial_dates?: { starts_at: string; ends_at: string } | null }[];
 }
 
 export interface PaddleTransaction {
@@ -91,6 +92,24 @@ export const getPrice = (id: string) =>
 
 export const getSubscription = (id: string) =>
   paddleRequest<PaddleSubscription>("GET", `/subscriptions/${assertPaddleId(id, "sub")}`);
+
+/**
+ * Several subscriptions in one call (Paddle's list endpoint, `id` filter).
+ * Chunked so a long list never builds an oversized URL.
+ */
+export async function listSubscriptionsByIds(ids: string[]): Promise<PaddleSubscription[]> {
+  const valid = [...new Set(ids)].map((id) => assertPaddleId(id, "sub"));
+  const out: PaddleSubscription[] = [];
+  for (let i = 0; i < valid.length; i += 50) {
+    const chunk = valid.slice(i, i + 50);
+    const page = await paddleRequest<PaddleSubscription[]>(
+      "GET",
+      `/subscriptions?id=${chunk.join(",")}&per_page=${chunk.length}`,
+    );
+    out.push(...(page ?? []));
+  }
+  return out;
+}
 
 export const listSubscriptionTransactions = (id: string, perPage = 10) =>
   paddleRequest<PaddleTransaction[]>(

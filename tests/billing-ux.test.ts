@@ -125,3 +125,29 @@ test("/subscribe is gated by middleware (not public); expired accounts may reach
   assert.match(mw, /access\?\.status === "expired" && \(pathname === SUBSCRIBE \|\| pathname === PAYMENT\)/);
   assert.match(src("app/start/route.ts"), /plan \? "\/subscribe"/);
 });
+
+// ── Admin table: Paddle trial countdown + next billing ──────────────────────
+
+test("the admin trial/billing summary is admin-only, read-only and uses Paddle's timestamps", () => {
+  const route = src("app/api/admin/billing/route.ts");
+  const body = route.slice(route.indexOf("async function paddleSummary"), route.indexOf("export async function GET"));
+  assert.match(body, /listSubscriptionsByIds\(/);
+  assert.match(body, /trial_dates\?\.ends_at/);
+  assert.match(body, /next_billed_at: s\.next_billed_at/);
+  // Reads only: no writes to the database, no Paddle mutations.
+  assert.doesNotMatch(body, /\.(insert|update|upsert|delete)\(|\.rpc\(|cancelSubscription|pauseSubscription|resumeSubscription|setTrialEnd|removeScheduledChange/);
+  const get = route.slice(route.indexOf("export async function GET"));
+  assert.ok(get.indexOf("adminClient()") < get.indexOf('get("summary")'), "admin gate runs first");
+  assert.match(src("lib/billing/paddleApi.ts"), /assertPaddleId\(id, "sub"\)\)/);
+});
+
+test("the admin table shows days left next to trialing and refreshes after billing changes", () => {
+  const ui = src("components/AdminUsers.tsx");
+  assert.match(ui, /summary=paddle/);
+  assert.match(ui, /suffix=\{left\}/);
+  assert.match(ui, /setInterval\(\(\) => setNow\(Date\.now\(\)\)/);
+  // AdminBilling's onChanged is load(), and load() refetches the Paddle dates.
+  assert.match(ui, /onChanged=\{load\}/);
+  assert.match(ui, /const load = useCallback\(async \(\) => \{\s*setError\(null\);\s*void loadPaddle\(\);/);
+  assert.match(ui, /Next billing/);
+});

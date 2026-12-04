@@ -1,5 +1,8 @@
 // /api/admin/billing - admin view of, and control over, a user's Paddle billing.
 //
+//   GET  ?summary=paddle -> for the user table: each user's current Paddle
+//                         subscription with Paddle's own trial end and next
+//                         billing date (one batched API call).
 //   GET  ?user=<uuid>  -> the user's subscription rows (Paddle + manual) and,
 //                         for Paddle ones, live status + recent transactions
 //                         straight from Paddle's API.
@@ -23,6 +26,7 @@ import {
   getPrice,
   getSubscription,
   listSubscriptionTransactions,
+  listSubscriptionsByIds,
   paddleConfigured,
   pauseSubscription,
   removeScheduledChange,
@@ -130,11 +134,106 @@ async function configCheck() {
   return { ok: problems.length === 0, environment, vars, apiKeyEnvironment, clientTokenEnvironment, prices, problems };
 }
 
+// ── GET ?summary=paddle: trial end + next billing for the user table ───────
+// Picks each user's current Paddle subscription the same way admin_list_users()
+// does, then reads its timestamps LIVE from Paddle, so a change made in the
+// Billing panel shows as soon as Paddle accepts it (before its webhook lands).
+// If Paddle can't be reached, falls back to our webhook-mirrored row.
+interface PaddleSummary {
+  subscription_id: string;
+  status: string;
+  trial_ends_at: string | null;
+  next_billed_at: string | null;
+  period_ends_at: string | null;
+  scheduled_change: string | null;
+  source: "paddle" | "database";
+}
+
+async function paddleSummary(supabase: Awaited<ReturnType<typeof createClient>>) {
+  const { data: rows, error } = await supabase
+    .from("subscriptions")
+    .select("user_id, provider_subscription_id, status, trial_end, current_period_end, cancel_at_period_end, last_event_at, created_at")
+    .eq("provider", "paddle")
+    .not("provider_subscription_id", "is", null);
+  if (error) throw new Error(error.message);
+
+  type Row = {
+    user_id: string;
+    provider_subscription_id: string;
+    status: string;
+    trial_end: string | null;
+    current_period_end: string | null;
+    cancel_at_period_end: boolean | null;
+    last_event_at: string | null;
+    created_at: string;
+  };
+  const rank = (r: Row) => [r.status !== "canceled" ? 1 : 0, Date.parse(r.last_event_at ?? "") || 0, Date.parse(r.created_at) || 0];
+  const better = (a: Row, b: Row) => {
+    const [x, y] = [rank(a), rank(b)];
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
+    return false;
+  };
+  const current = new Map<string, Row>();
+  for (const r of (rows ?? []) as Row[]) {
+    const prev = current.get(r.user_id);
+    if (!prev || better(r, prev)) current.set(r.user_id, r);
+  }
+
+  const out: Record<string, PaddleSummary> = {};
+  for (const [user, r] of current) {
+    out[user] = {
+      subscription_id: r.provider_subscription_id,
+      status: r.status,
+      trial_ends_at: r.status === "trialing" ? r.trial_end ?? r.current_period_end : null,
+      next_billed_at: r.status === "trialing" || (r.status === "active" && !r.cancel_at_period_end) ? r.current_period_end : null,
+      period_ends_at: r.current_period_end,
+      scheduled_change: r.cancel_at_period_end ? "cancel" : null,
+      source: "database",
+    };
+  }
+
+  // Only subscriptions that can still bill are worth a live look.
+  const liveIds = [...current.values()].filter((r) => r.status !== "canceled").map((r) => r.provider_subscription_id);
+  let paddleError: string | null = null;
+  if (liveIds.length && paddleConfigured()) {
+    try {
+      const subs = await listSubscriptionsByIds(liveIds);
+      const byId = new Map(subs.map((s) => [s.id, s]));
+      for (const [user, r] of current) {
+        const s = byId.get(r.provider_subscription_id);
+        if (!s) continue;
+        const trialEnd =
+          s.items?.find((i) => i.trial_dates?.ends_at)?.trial_dates?.ends_at ??
+          (s.status === "trialing" ? s.current_billing_period?.ends_at ?? null : null);
+        out[user] = {
+          subscription_id: s.id,
+          status: s.status,
+          trial_ends_at: s.status === "trialing" ? trialEnd : null,
+          next_billed_at: s.next_billed_at,
+          period_ends_at: s.current_billing_period?.ends_at ?? null,
+          scheduled_change: s.scheduled_change?.action ?? null,
+          source: "paddle",
+        };
+      }
+    } catch (err) {
+      paddleError = (err as Error).message;
+    }
+  }
+  return { subscriptions: out, paddleError };
+}
+
 export async function GET(req: NextRequest) {
   const ctx = await adminClient();
   if ("response" in ctx) return ctx.response;
   if (req.nextUrl.searchParams.get("check") === "config") {
     return NextResponse.json({ ok: true, config: await configCheck() });
+  }
+  if (req.nextUrl.searchParams.get("summary") === "paddle") {
+    try {
+      return NextResponse.json({ ok: true, ...(await paddleSummary(ctx.supabase)) });
+    } catch (err) {
+      return NextResponse.json({ ok: false, error: (err as Error).message }, { status: 500 });
+    }
   }
   const user = req.nextUrl.searchParams.get("user");
   if (!user || !UUID_RE.test(user)) {

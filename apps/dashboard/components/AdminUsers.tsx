@@ -32,6 +32,28 @@ interface AdminUser {
   manual_kind?: string | null;
 }
 
+// Live Paddle timestamps per user (GET /api/admin/billing?summary=paddle).
+interface PaddleSummary {
+  subscription_id: string;
+  status: string;
+  trial_ends_at: string | null;
+  next_billed_at: string | null;
+  period_ends_at: string | null;
+  scheduled_change: string | null;
+  source: "paddle" | "database";
+}
+
+const DAY_MS = 86_400_000;
+
+/** "7 days left", "1 day left", "less than a day left". */
+function daysLeft(end: string, now: number): string | null {
+  const ms = Date.parse(end) - now;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  if (ms < DAY_MS) return "less than a day left";
+  const d = Math.ceil(ms / DAY_MS);
+  return `${d} day${d === 1 ? "" : "s"} left`;
+}
+
 type Filter = "all" | "pending" | "trialing" | "active" | "expired" | "suspended";
 
 const FILTERS: { key: Filter; label: string }[] = [
@@ -51,7 +73,7 @@ function planLabel(plan: string): string {
   return { pro_monthly: "Pro Monthly", pro_quarterly: "Pro 3 Months", pro_yearly: "Pro Yearly", trial: "Trial", none: "—" }[plan] ?? plan;
 }
 
-function StatusChip({ status }: { status: string }) {
+function StatusChip({ status, suffix }: { status: string; suffix?: string | null }) {
   const cls: Record<string, string> = {
     active: "chip-ok",
     trialing: "chip-ok",
@@ -61,7 +83,12 @@ function StatusChip({ status }: { status: string }) {
     cancelled: "chip-mute",
     suspended: "chip-err",
   };
-  return <span className={cls[status] ?? "chip-mute"}>{status.replace(/_/g, " ")}</span>;
+  return (
+    <span className={cls[status] ?? "chip-mute"}>
+      {status.replace(/_/g, " ")}
+      {suffix ? ` · ${suffix}` : ""}
+    </span>
+  );
 }
 
 function inFilter(status: string, f: Filter): boolean {
@@ -80,9 +107,41 @@ export function AdminUsers() {
   const [filter, setFilter] = useState<Filter>("all");
   const [billingFor, setBillingFor] = useState<string | null>(null);
   const [showSetup, setShowSetup] = useState(false);
+  const [paddle, setPaddle] = useState<Record<string, PaddleSummary>>({});
+  const [paddleError, setPaddleError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  // Paddle's own trial-end / next-billing timestamps, read live by the server.
+  const loadPaddle = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/billing?summary=paddle", { cache: "no-store" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.ok) {
+        setPaddleError(d.error || `HTTP ${res.status}`);
+        return;
+      }
+      setPaddle(d.subscriptions ?? {});
+      setPaddleError(d.paddleError ?? null);
+    } catch (e) {
+      setPaddleError((e as Error).message);
+    }
+  }, []);
+
+  // Countdown re-renders every minute; Paddle data refreshes every 5 minutes
+  // (and after every admin action - see load()).
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 60_000);
+    const refresh = setInterval(() => void loadPaddle(), 300_000);
+    return () => {
+      clearInterval(tick);
+      clearInterval(refresh);
+    };
+  }, [loadPaddle]);
 
   const load = useCallback(async () => {
     setError(null);
+    void loadPaddle();
+    setNow(Date.now());
     const { data, error } = await supabase.rpc("admin_list_users");
     if (error) {
       setError(error.message || "Failed to load users.");
@@ -91,7 +150,7 @@ export function AdminUsers() {
     }
     setUsers((data as AdminUser[]) ?? []);
     setLoading(false);
-  }, [supabase]);
+  }, [supabase, loadPaddle]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -240,6 +299,10 @@ export function AdminUsers() {
 
       {showSetup && <PaddleSetupCheck />}
 
+      {paddleError && (
+        <div className="chip-warn">Live Paddle dates unavailable ({paddleError}) - showing the last webhook-synced dates.</div>
+      )}
+
       <div className="surface overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -249,6 +312,7 @@ export function AdminUsers() {
               <th className="px-4 py-3 label">Status</th>
               <th className="px-4 py-3 label">Approved</th>
               <th className="px-4 py-3 label">Trial ends</th>
+              <th className="px-4 py-3 label">Next billing</th>
               <th className="px-4 py-3 label text-right">Actions</th>
             </tr>
           </thead>
@@ -257,6 +321,10 @@ export function AdminUsers() {
               const busy = busyId === u.id;
               const suspended = u.effective_status === "suspended";
               const open = billingFor === u.id;
+              const pd = paddle[u.id];
+              // Paddle trial first; else the legacy app trial (plan = trial).
+              const trialEnd = pd?.trial_ends_at ?? (u.plan === "trial" ? u.trial_end : null);
+              const left = u.effective_status === "trialing" && trialEnd ? daysLeft(trialEnd, now) : null;
               return (
                 <Fragment key={u.id}>
                 <tr className="border-b border-zinc-800/60 last:border-0 align-top">
@@ -287,6 +355,7 @@ export function AdminUsers() {
                       // but it's simply "no subscription" yet.
                       <StatusChip
                         status={u.effective_status === "expired" && u.plan === "none" && !u.trial_end ? "no_subscription" : u.effective_status}
+                        suffix={left}
                       />
                     )}
                   </td>
@@ -295,9 +364,17 @@ export function AdminUsers() {
                       ignores it for pro_* plans, and admin_grant_plan upgrades a user without
                       clearing the old date — so rendering it unconditionally made paid accounts
                       look like expired trials. Every other consumer (sidebar chip, subscription
-                      page, extension side panel) already guards on the status; this one did not. */}
-                  <td className="px-4 py-3 text-zinc-400 font-mono">
-                    {u.plan === "trial" ? fmtDate(u.trial_end) : "—"}
+                      page, extension side panel) already guards on the status; this one did not.
+                      Paddle trials use Paddle's own trial end (trialEnd above), which is only
+                      set while the Paddle subscription is trialing. */}
+                  <td className="px-4 py-3 text-zinc-400 font-mono" title={pd?.trial_ends_at ? `Paddle (${pd.source})` : undefined}>
+                    {fmtDate(trialEnd)}
+                  </td>
+                  <td className="px-4 py-3 text-zinc-400 font-mono" title={pd ? `Paddle (${pd.source})` : undefined}>
+                    {pd?.next_billed_at ? fmtDate(pd.next_billed_at) : "—"}
+                    {pd && !pd.next_billed_at && pd.scheduled_change && (
+                      <div className="text-xs text-zinc-500 font-sans">{pd.scheduled_change === "cancel" ? "cancels" : pd.scheduled_change}</div>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     {u.is_admin ? (
@@ -333,7 +410,7 @@ export function AdminUsers() {
                 </tr>
                 {open && !u.is_admin && (
                   <tr className="border-b border-zinc-800/60">
-                    <td colSpan={6} className="px-4 py-4">
+                    <td colSpan={7} className="px-4 py-4">
                       <AdminBilling
                         userId={u.id}
                         email={u.email}
@@ -348,7 +425,7 @@ export function AdminUsers() {
             })}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-zinc-500">
+                <td colSpan={7} className="px-4 py-6 text-center text-zinc-500">
                   No users in this view.
                 </td>
               </tr>
