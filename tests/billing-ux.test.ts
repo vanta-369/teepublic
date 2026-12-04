@@ -84,6 +84,8 @@ test("checkout is embedded inline with Paddle's documented settings", () => {
   assert.equal(s.frameTarget, FRAME_TARGET);
   assert.ok(s.frameInitialHeight >= 450);
   assert.match(s.frameStyle, /min-width:\s*312px/);
+  // Without this the browser paints a white backdrop behind the frame on our dark page.
+  assert.match(s.frameStyle, /color-scheme:\s*light/);
   for (const f of ["components/billing/PlanCheckout.tsx", "components/site/PaymentLinkCheckout.tsx"]) {
     assert.match(src(f), /inlineCheckoutSettings\(\)/, f);
     assert.match(src(f), /settings/, f);

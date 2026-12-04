@@ -60,7 +60,11 @@ export function inlineCheckoutSettings(): InlineCheckoutSettings {
     displayMode: "inline",
     frameTarget: FRAME_TARGET,
     frameInitialHeight: 450, // Paddle's recommended minimum
-    frameStyle: "width: 100%; min-width: 312px; background-color: transparent; border: none;",
+    // color-scheme: light on the iframe ELEMENT matches Paddle's document, which
+    // declares none. Our <html> is color-scheme: dark; when the two differ the
+    // browser paints an opaque WHITE backdrop behind the frame, hiding Paddle's
+    // white dark-theme text. Matching them keeps the frame transparent.
+    frameStyle: "width: 100%; min-width: 312px; background-color: transparent; border: none; color-scheme: light;",
     variant: "multi-page", // "Your details" -> "Payment", as in Paddle's hosted flow
     theme: dark ? "dark" : "light",
     allowLogout: false, // the customer email is fixed to the signed-in account
