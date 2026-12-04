@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { emailConfirmRedirect } from "@/lib/authRedirect";
 
 export const runtime = "nodejs";
 
@@ -35,9 +36,10 @@ export async function POST(req: NextRequest) {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    // Send the confirmation link back to the origin the user signed up from,
-    // so it works in dev (3030) and production without hardcoding a host.
-    options: { emailRedirectTo: req.nextUrl.origin },
+    // The link lands on /auth/confirm, which verifies it and opens
+    // /email-verified. Production always uses www.higgstee.com (never a
+    // *.vercel.app URL); localhost keeps its own origin for dev.
+    options: { emailRedirectTo: emailConfirmRedirect(req.nextUrl.origin) },
   });
 
   if (error) {

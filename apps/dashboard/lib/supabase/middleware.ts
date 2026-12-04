@@ -48,6 +48,7 @@ const PUBLIC_PREFIXES = [
   "/privacy",
   "/terms",
   "/refund",
+  "/email-verified", // shows link errors to signed-out visitors; success is checked server-side
   "/download-extension",
   "/signup",
   "/forgot-password",
