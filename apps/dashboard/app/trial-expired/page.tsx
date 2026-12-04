@@ -7,8 +7,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 // the user keeps read-only access to their history (see the API GET routes),
 // but generation / sync / extension are gated off until they upgrade.
 //
-// NOTE: the Upgrade button is intentionally inert — no payment provider is wired
-// up yet. When one is, point it at startCheckout() (see docs/ARCHITECTURE.md §10).
+// Upgrade -> /dashboard/subscription, where Paddle checkout runs.
 export default async function TrialExpiredPage() {
   const supabase = await createClient();
   const access = await getAccess(supabase);
@@ -41,17 +40,21 @@ export default async function TrialExpiredPage() {
           </div>
 
           <div className="flex flex-wrap gap-2 justify-center pt-1">
-            {/* Inert until a payment provider is connected. */}
-            <button type="button" className="btn-primary opacity-70 cursor-not-allowed" title="Payments coming soon" disabled>
-              Upgrade to Pro — coming soon
-            </button>
+            {/* Checkout is on the Subscription page (middleware lets an expired
+                account through to it). A cancelled account was blocked by an
+                admin, so it contacts us instead of buying. */}
+            {cancelled ? (
+              <Link href="/contact" className="btn-primary">Contact us</Link>
+            ) : (
+              <Link href="/dashboard/subscription" className="btn-primary">Upgrade to Pro</Link>
+            )}
             <Link href="/" className="btn-ghost">View my designs</Link>
             <SignOutButton className="btn-ghost" />
           </div>
         </div>
 
         <p className="mt-5 text-center text-xs text-zinc-500">
-          Need more time? Contact the workspace administrator to extend your trial.
+          Questions about billing? Contact us.
         </p>
       </div>
     </div>

@@ -28,7 +28,7 @@ const SECTIONS = [
   },
   {
     h: "Plans & payment",
-    p: `${BRAND} is sold as a subscription: 1 month (US$10), 3 months (US$25) or 1 year (US$100). Every plan starts with a 7-day free trial. When the trial ends, your plan is charged and then renews automatically at the end of each period until you cancel. Prices are in US dollars; sales tax or VAT is added where it applies.`,
+    p: `${BRAND} is sold as a subscription: 1 month (US$9.99), 3 months (US$24.99) or 1 year (US$99.99). Every plan starts with a 7-day free trial. When the trial ends, your plan is charged and then renews automatically at the end of each period until you cancel. Prices are in US dollars; sales tax or VAT is added where it applies.`,
   },
   {
     h: "Payment processing",

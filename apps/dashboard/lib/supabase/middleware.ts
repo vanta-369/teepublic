@@ -29,6 +29,9 @@ const EXPIRED = "/trial-expired";
 const SUSPENDED = "/suspended";
 const ADMIN_PREFIX = "/admin";
 const HOME = "/dashboard";
+// Checkout lives here. An 'expired' account (approved, but no current trial or
+// subscription) may open it to subscribe; nothing else in the app.
+const SUBSCRIBE = "/dashboard/subscription";
 
 // Pages that exist only to explain a blocked state. A user is allowed to see
 // exactly the one that matches their status, and nothing else.
@@ -48,6 +51,7 @@ const PUBLIC_PREFIXES = [
   "/privacy",
   "/terms",
   "/refund",
+  "/checkout", // Paddle default payment link (?_ptxn=) - must work signed out
   "/email-verified", // shows link errors to signed-out visitors; success is checked server-side
   "/download-extension",
   "/signup",
@@ -76,6 +80,9 @@ function gatePathFor(access: AccessState | null): string | null {
     case "pending_approval":
       return PENDING;
     case "expired":
+      // Never had a plan or a trial (approval no longer starts one): straight
+      // to checkout rather than a "your trial has ended" page.
+      return access.plan === "none" && !access.trial_end ? SUBSCRIBE : EXPIRED;
     case "cancelled":
       return EXPIRED;
     case "suspended":
@@ -167,7 +174,9 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
-  // Blocked: allow ONLY the state page that matches their status.
+  // Blocked: allow ONLY the state page that matches their status - plus
+  // checkout for an expired (never a rejected/cancelled) account.
   if (pathname === target) return supabaseResponse;
+  if (access?.status === "expired" && pathname === SUBSCRIBE) return supabaseResponse;
   return redirectTo(target);
 }

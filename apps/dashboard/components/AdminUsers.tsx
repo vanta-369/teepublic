@@ -6,8 +6,9 @@
 // status (trials resolved by the DB clock) — the same truth the app enforces.
 // Hard delete still uses the service-role /api/admin/users route.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { AdminBilling } from "@/components/AdminBilling";
 
 interface AdminUser {
   id: string;
@@ -22,6 +23,13 @@ interface AdminUser {
   trial_end: string | null;
   suspended_at: string | null;
   created_at: string;
+  // Billing summary (0017). Paddle = real billing; manual = admin grants.
+  paddle_status?: string | null;
+  paddle_period_end?: string | null;
+  paddle_cancel_scheduled?: boolean | null;
+  paddle_trial_blocked?: boolean | null;
+  manual_until?: string | null;
+  manual_kind?: string | null;
 }
 
 type Filter = "all" | "pending" | "trialing" | "active" | "expired" | "suspended";
@@ -40,7 +48,7 @@ function fmtDate(d: string | null): string {
 }
 
 function planLabel(plan: string): string {
-  return { pro_monthly: "Pro Monthly", pro_yearly: "Pro Yearly", trial: "Trial", none: "—" }[plan] ?? plan;
+  return { pro_monthly: "Pro Monthly", pro_quarterly: "Pro 3 Months", pro_yearly: "Pro Yearly", trial: "Trial", none: "—" }[plan] ?? plan;
 }
 
 function StatusChip({ status }: { status: string }) {
@@ -70,6 +78,7 @@ export function AdminUsers() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [billingFor, setBillingFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -114,13 +123,19 @@ export function AdminUsers() {
       return { error };
     });
 
-  const extendTrial = (u: AdminUser) => {
-    const raw = window.prompt(`Extend trial for ${u.email ?? "user"} by how many days?`, "7");
+  // Manual access (provider = 'manual' rows, migration 0017). Never touches
+  // Paddle billing. Free access extends from the current grant's end if any.
+  const freeAccess = (u: AdminUser) => {
+    const raw = window.prompt(`Give ${u.email ?? "user"} free access for how many days?`, "7");
     if (raw == null) return;
     const days = Number(raw);
     if (!Number.isFinite(days) || days <= 0) { setError("Enter a positive number of days."); return; }
+    const from = u.manual_until && new Date(u.manual_until) > new Date() ? new Date(u.manual_until) : new Date();
+    const until = new Date(from.getTime() + days * 86_400_000);
     return run(u.id, async () => {
-      const { error } = await supabase.rpc("admin_extend_trial", { target: u.id, add_days: days });
+      const { error } = await supabase.rpc("admin_grant_manual_access", {
+        target: u.id, p_kind: "free_access", p_until: until.toISOString(),
+      });
       return { error };
     });
   };
@@ -129,10 +144,14 @@ export function AdminUsers() {
     run(
       u.id,
       async () => {
-        const { error } = await supabase.rpc("admin_grant_plan", { target: u.id, new_plan: plan, months });
+        const until = new Date();
+        until.setMonth(until.getMonth() + months);
+        const { error } = await supabase.rpc("admin_grant_manual_access", {
+          target: u.id, p_kind: "complimentary", p_until: until.toISOString(), p_plan: plan,
+        });
         return { error };
       },
-      `Grant ${planLabel(plan)} to ${u.email ?? "this user"}?`,
+      `Grant a complimentary ${planLabel(plan)} (${months} month${months > 1 ? "s" : ""}, no charge) to ${u.email ?? "this user"}?`,
     );
 
   const suspend = (u: AdminUser) =>
@@ -142,7 +161,10 @@ export function AdminUsers() {
         const { error } = await supabase.rpc("admin_suspend_user", { target: u.id });
         return { error };
       },
-      `Suspend ${u.email ?? "this user"}? They lose all access immediately.`,
+      `Suspend ${u.email ?? "this user"}? They lose all access immediately.` +
+        (u.paddle_status && u.paddle_status !== "canceled"
+          ? "\n\nThis does NOT stop Paddle billing - cancel or pause their subscription under Billing too."
+          : ""),
     );
 
   const restore = (u: AdminUser) =>
@@ -158,7 +180,10 @@ export function AdminUsers() {
         const { error } = await supabase.rpc("admin_revoke_access", { target: u.id });
         return { error };
       },
-      `Remove access for ${u.email ?? "this user"}? Plan is cleared and any subscription cancelled.`,
+      `Remove access for ${u.email ?? "this user"}? The account is blocked and manual grants end.` +
+        (u.paddle_status && u.paddle_status !== "canceled"
+          ? "\n\nTheir Paddle subscription keeps billing - cancel it under Billing."
+          : ""),
     );
 
   const remove = (u: AdminUser) =>
@@ -225,13 +250,29 @@ export function AdminUsers() {
             {shown.map((u) => {
               const busy = busyId === u.id;
               const suspended = u.effective_status === "suspended";
+              const open = billingFor === u.id;
               return (
-                <tr key={u.id} className="border-b border-zinc-800/60 last:border-0 align-top">
+                <Fragment key={u.id}>
+                <tr className="border-b border-zinc-800/60 last:border-0 align-top">
                   <td className="px-4 py-3">
                     <div className="font-mono text-zinc-700 dark:text-zinc-200 break-all">{u.email ?? "—"}</div>
                     {u.full_name && <div className="text-xs text-zinc-500">{u.full_name}</div>}
                   </td>
-                  <td className="px-4 py-3 text-zinc-400">{planLabel(u.plan)}</td>
+                  <td className="px-4 py-3 text-zinc-400">
+                    <div>{planLabel(u.plan)}</div>
+                    {u.paddle_status && (
+                      <div className="text-xs text-zinc-500">
+                        Paddle: {u.paddle_status}
+                        {u.paddle_trial_blocked ? " (repeat trial)" : ""}
+                        {u.paddle_cancel_scheduled ? " · cancels " + fmtDate(u.paddle_period_end ?? null) : ""}
+                      </div>
+                    )}
+                    {u.manual_until && (
+                      <div className="text-xs text-zinc-500">
+                        {u.manual_kind === "complimentary" ? "Comp" : "Free"} until {fmtDate(u.manual_until)}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     {u.is_admin ? <span className="chip-ok">admin</span> : <StatusChip status={u.effective_status} />}
                   </td>
@@ -256,7 +297,7 @@ export function AdminUsers() {
                         )}
                         {u.approved && !suspended && (
                           <>
-                            <button className="btn-ghost" disabled={busy} onClick={() => extendTrial(u)}>Extend</button>
+                            <button className="btn-ghost" disabled={busy} onClick={() => freeAccess(u)}>Free access</button>
                             <button className="btn-ghost" disabled={busy} onClick={() => grant(u, "pro_monthly", 1)}>+Monthly</button>
                             <button className="btn-ghost" disabled={busy} onClick={() => grant(u, "pro_yearly", 12)}>+Yearly</button>
                             <button className="btn-ghost" disabled={busy} onClick={() => suspend(u)}>Suspend</button>
@@ -268,11 +309,27 @@ export function AdminUsers() {
                             {busy ? "…" : "Restore"}
                           </button>
                         )}
+                        <button className="btn-ghost" disabled={busy} onClick={() => setBillingFor(open ? null : u.id)}>
+                          {open ? "Hide billing" : "Billing"}
+                        </button>
                         <button className="btn-ghost text-danger-500" disabled={busy} onClick={() => remove(u)}>Delete</button>
                       </div>
                     )}
                   </td>
                 </tr>
+                {open && !u.is_admin && (
+                  <tr className="border-b border-zinc-800/60">
+                    <td colSpan={6} className="px-4 py-4">
+                      <AdminBilling
+                        userId={u.id}
+                        email={u.email}
+                        legacyTrialEnd={u.plan === "trial" ? u.trial_end : null}
+                        onChanged={load}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
             {shown.length === 0 && (

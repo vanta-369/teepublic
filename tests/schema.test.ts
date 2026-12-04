@@ -197,22 +197,23 @@ test("no migration after 0008 creates a table holding listing content", () => {
     const exec = executable(sql(f));
     const creates = [...exec.matchAll(/create table if not exists public\.(\w+)/g)].map((m) => m[1]);
     for (const table of creates) {
-      // upload_stats (0009) and projects (0013: a project name + its count) are
-      // the only tables allowed after 0008 - neither holds listing content.
-      assert.ok(["upload_stats", "projects"].includes(table), `${f} creates unexpected table "${table}"`);
+      // upload_stats (0009), projects (0013: a project name + its count) and
+      // trial_claims (0016: an email hash, a user id, a source) are the only
+      // tables allowed after 0008 - none holds listing content.
+      assert.ok(["upload_stats", "projects", "trial_claims"].includes(table), `${f} creates unexpected table "${table}"`);
     }
   }
 });
 
 // ── 0012: paid plans end with their subscription period ─────────────────────
 
-test("0012: the latest compute_access expires an ended paid plan and never grants from the stored status", () => {
+test("0012 rules hold in the latest compute_access: an ended paid plan expires, the stored status never grants", () => {
   const latest = files.filter((f) => /create or replace function public\.compute_access/.test(sql(f))).pop();
-  assert.equal(latest, "0012_expire_paid_plans.sql", "compute_access must be (re)defined last by 0012");
+  assert.equal(latest, "0017_admin_billing_controls.sql", "compute_access must be (re)defined last by 0017");
   const exec = executable(sql(latest!));
   const branches = exec.slice(exec.indexOf("eff := case"), exec.indexOf("end;", exec.indexOf("eff := case")));
   // A pro plan with no current period is expired...
-  assert.match(branches, /when p\.plan in \('pro_monthly','pro_yearly'\)\s+then 'expired'/);
+  assert.match(branches, /when p\.plan in \('pro_monthly','pro_quarterly','pro_yearly'\)\s+then 'expired'/);
   // ...and a stored 'active'/'trialing' that no branch backed cannot grant access.
   assert.match(branches, /when p\.account_status in \('active','trialing'\)\s+then 'expired'/);
   const fallback = branches.slice(branches.lastIndexOf("else"));

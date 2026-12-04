@@ -91,14 +91,17 @@ test("only account-level API routes remain", () => {
   const routes = sourceFiles(apiDir)
     .map((f) => path.relative(apiDir, path.dirname(f)).replaceAll("\\", "/"))
     .sort();
-  // Auth (sign in/out/register/me) and admin user management. Nothing that
-  // touches a design, a listing or an image.
+  // Auth (sign in/out/register/me), admin user management, billing checkout and
+  // the billing webhook. Nothing that touches a design, a listing or an image.
   assert.deepEqual(routes, [
+    "admin/billing",
     "admin/users",
     "auth/login",
     "auth/logout",
     "auth/me",
     "auth/register",
+    "billing/checkout",
+    "webhooks/paddle",
   ]);
 });
 
@@ -127,6 +130,7 @@ test("the service-role client is used only for account administration", () => {
   const unique = [...new Set(users)].sort();
   assert.deepEqual(unique, [
     "apps/dashboard/app/api/admin/users/route.ts",
+    "apps/dashboard/app/api/webhooks/paddle/route.ts",
     "apps/dashboard/lib/supabase/admin.ts",
   ]);
 });

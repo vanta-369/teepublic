@@ -132,7 +132,7 @@ function planLine(a: AccessState | null): string {
 }
 
 function planLabel(plan: string): string {
-  return { pro_monthly: "Monthly", pro_yearly: "Yearly", trial: "Free Trial", none: "No plan" }[plan] ?? plan;
+  return { pro_monthly: "Monthly", pro_quarterly: "3 Months", pro_yearly: "Yearly", trial: "Free Trial", none: "No plan" }[plan] ?? plan;
 }
 
 function daysLeft(iso: string | null): number | null {

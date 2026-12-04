@@ -19,7 +19,7 @@ const PLANS = [
   {
     name: "1 Month",
     info: "Billed every month",
-    price: 10,
+    price: 9.99,
     period: "/ month",
     features: FEATURES,
     btn: { text: "Start free trial", href: "/signup" },
@@ -28,7 +28,7 @@ const PLANS = [
     highlighted: true,
     name: "3 Months",
     info: "Billed every 3 months",
-    price: 25,
+    price: 24.99,
     period: "/ 3 months",
     badge: "Save 17%",
     features: FEATURES,
@@ -37,7 +37,7 @@ const PLANS = [
   {
     name: "1 Year",
     info: "Billed every year",
-    price: 100,
+    price: 99.99,
     period: "/ year",
     badge: "Save 17%",
     features: FEATURES,

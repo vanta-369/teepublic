@@ -13,7 +13,7 @@ export type AccountStatus =
   | "suspended"
   | "cancelled";
 
-export type PlanType = "none" | "trial" | "pro_monthly" | "pro_yearly";
+export type PlanType = "none" | "trial" | "pro_monthly" | "pro_quarterly" | "pro_yearly";
 
 export interface AccessState {
   user_id: string;
