@@ -4,53 +4,44 @@ import { PricingSection } from "@/components/ui/pricing";
 
 export const metadata: Metadata = { title: "Pricing" };
 
-// NOTE: prices below are PLACEHOLDERS — swap in your real numbers. The pricing
-// component renders `$<price>` per tier, so a Free plan uses 0 and the yearly
-// figure drives the "% off" badge (here ~20% off an annual plan).
+// One plan per billing period, all with full access. Prices in USD; every
+// plan starts with the same 7-day free trial. Keep these in step with the
+// prices set up in the payment provider (Paddle).
+const FEATURES = [
+  { text: "Full uploader access" },
+  { text: "Unlimited uploads", tooltip: "No cap on the number of designs you upload" },
+  { text: "Bulk queue", tooltip: "Push large batches to the extension and upload them hands-free" },
+  { text: "AI listing generation", tooltip: "Titles, tags & descriptions with Gemini, using your own API key" },
+  { text: "Email support" },
+];
+
 const PLANS = [
   {
-    name: "Free", // keep this exact name — the component hides "/month" for "Free"
-    info: "7-day trial",
-    price: { monthly: 0, yearly: 0 },
-    features: [
-      { text: "Full uploader access" },
-      {
-        text: "AI listing generation",
-        tooltip: "Generate titles, tags & descriptions with Gemini using your own API key",
-      },
-      { text: "TeePublic automation" },
-      { text: "Community support" },
-    ],
-    btn: { text: "Start Free", href: "/signup" },
+    name: "1 Month",
+    info: "Billed every month",
+    price: 10,
+    period: "/ month",
+    features: FEATURES,
+    btn: { text: "Start free trial", href: "/signup" },
   },
   {
     highlighted: true,
-    name: "Pro",
-    info: "For active sellers",
-    price: { monthly: 19, yearly: Math.round(19 * 12 * (1 - 0.2)) },
-    features: [
-      { text: "Everything in Free" },
-      { text: "Unlimited uploads" },
-      {
-        text: "Bulk transfer & queue",
-        tooltip: "Push large batches to the extension and upload them hands-free",
-      },
-      { text: "Priority support", tooltip: "Faster responses over email" },
-      { text: "Early access to new platforms" },
-    ],
-    btn: { text: "Get Started", href: "/signup" },
+    name: "3 Months",
+    info: "Billed every 3 months",
+    price: 25,
+    period: "/ 3 months",
+    badge: "Save 17%",
+    features: FEATURES,
+    btn: { text: "Start free trial", href: "/signup" },
   },
   {
-    name: "Team",
-    info: "For agencies & teams",
-    price: { monthly: 49, yearly: Math.round(49 * 12 * (1 - 0.2)) },
-    features: [
-      { text: "Everything in Pro" },
-      { text: "Multiple seats" },
-      { text: "Shared design library" },
-      { text: "Onboarding & dedicated support" },
-    ],
-    btn: { text: "Contact Sales", href: "/contact" },
+    name: "1 Year",
+    info: "Billed every year",
+    price: 100,
+    period: "/ year",
+    badge: "Save 17%",
+    features: FEATURES,
+    btn: { text: "Start free trial", href: "/signup" },
   },
 ];
 
@@ -67,7 +58,7 @@ export default function PricingPage() {
       <PricingSection
         className="pt-16 pb-6"
         heading="Simple access, no surprises"
-        description="Request access to start. Your trial begins the moment an admin approves your account — upgrade to Pro whenever you're ready."
+        description="Every plan includes the full product and starts with a 7-day free trial. Prices in USD. Cancel any time; see our refund policy for refunds."
         plans={PLANS}
       />
 

@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { Mail } from "lucide-react";
 import { SiteShell } from "@/components/site/SiteShell";
+import { CONTACT_EMAIL } from "@/lib/nav";
 import { PageHeader } from "@/components/site/PageBits";
 import { ContactForm } from "@/components/site/ContactForm";
 import { SocialConnect } from "@/components/ui/connect-with-us";
 
 export const metadata: Metadata = { title: "Contact" };
 
-const CONTACT_EMAIL = "imaaaddev@gmail.com";
 
 export default function ContactPage() {
   return (

@@ -47,6 +47,7 @@ const PUBLIC_PREFIXES = [
   "/contact",
   "/privacy",
   "/terms",
+  "/refund",
   "/download-extension",
   "/signup",
   "/forgot-password",

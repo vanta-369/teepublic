@@ -14,18 +14,18 @@ import { motion, Transition } from 'framer-motion';
 
 // 21st.dev pricing section, recolored to this project's lime `accent` / `ink`
 // surface / `zinc` text tokens (the shadcn `--primary`/`--muted`/`--foreground`
-// variables aren't defined here). Structure & animations are unchanged.
-
-type FREQUENCY = 'monthly' | 'yearly';
-const frequencies: FREQUENCY[] = ['monthly', 'yearly'];
+// variables aren't defined here). One price per plan (each plan is its own
+// billing period), so there is no monthly/yearly toggle.
 
 interface Plan {
 	name: string;
 	info: string;
-	price: {
-		monthly: number;
-		yearly: number;
-	};
+	/** Price in USD for the whole period. */
+	price: number;
+	/** Shown after the price, e.g. "/ month". */
+	period: string;
+	/** Small lime badge, e.g. "Save 17%". */
+	badge?: string;
 	features: {
 		text: string;
 		tooltip?: string;
@@ -49,10 +49,6 @@ export function PricingSection({
 	description,
 	...props
 }: PricingSectionProps) {
-	const [frequency, setFrequency] = React.useState<'monthly' | 'yearly'>(
-		'monthly',
-	);
-
 	return (
 		<div
 			className={cn(
@@ -71,71 +67,22 @@ export function PricingSection({
 					</p>
 				)}
 			</div>
-			<PricingFrequencyToggle
-				frequency={frequency}
-				setFrequency={setFrequency}
-			/>
 			<div className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-4 md:grid-cols-3">
 				{plans.map((plan) => (
-					<PricingCard plan={plan} key={plan.name} frequency={frequency} />
+					<PricingCard plan={plan} key={plan.name} />
 				))}
 			</div>
 		</div>
 	);
 }
 
-type PricingFrequencyToggleProps = React.ComponentProps<'div'> & {
-	frequency: FREQUENCY;
-	setFrequency: React.Dispatch<React.SetStateAction<FREQUENCY>>;
-};
-
-export function PricingFrequencyToggle({
-	frequency,
-	setFrequency,
-	...props
-}: PricingFrequencyToggleProps) {
-	return (
-		<div
-			className={cn(
-				'mx-auto flex w-fit rounded-full border border-ink-700 bg-ink-800/60 p-1',
-				props.className,
-			)}
-			{...props}
-		>
-			{frequencies.map((freq) => (
-				<button
-					key={freq}
-					onClick={() => setFrequency(freq)}
-					className={cn(
-						'relative px-4 py-1 text-sm capitalize transition-colors',
-						frequency === freq
-							? 'text-zinc-950'
-							: 'text-zinc-500 dark:text-zinc-400',
-					)}
-				>
-					<span className="relative z-10">{freq}</span>
-					{frequency === freq && (
-						<motion.span
-							layoutId="frequency"
-							transition={{ type: 'spring', duration: 0.4 }}
-							className="absolute inset-0 z-0 rounded-full bg-accent-500"
-						/>
-					)}
-				</button>
-			))}
-		</div>
-	);
-}
-
 type PricingCardProps = React.ComponentProps<'div'> & {
 	plan: Plan;
-	frequency?: FREQUENCY;
 };
 
 export function PricingCard({
 	plan,
 	className,
-	frequency = frequencies[0],
 	...props
 }: PricingCardProps) {
 	return (
@@ -170,15 +117,9 @@ export function PricingCard({
 							Popular
 						</p>
 					)}
-					{frequency === 'yearly' && plan.price.monthly > 0 && (
+					{plan.badge && (
 						<p className="flex items-center gap-1 rounded-md border border-transparent bg-accent-500 px-2 py-0.5 text-xs text-zinc-950">
-							{Math.round(
-								((plan.price.monthly * 12 - plan.price.yearly) /
-									plan.price.monthly /
-									12) *
-									100,
-							)}
-							% off
+							{plan.badge}
 						</p>
 					)}
 				</div>
@@ -191,13 +132,9 @@ export function PricingCard({
 				</p>
 				<h3 className="mt-2 flex items-end gap-1">
 					<span className="text-3xl font-bold text-zinc-900 dark:text-zinc-100">
-						${plan.price[frequency]}
+						${plan.price}
 					</span>
-					<span className="text-zinc-500 dark:text-zinc-400">
-						{plan.name !== 'Free'
-							? '/' + (frequency === 'monthly' ? 'month' : 'year')
-							: ''}
-					</span>
+					<span className="text-zinc-500 dark:text-zinc-400">{plan.period}</span>
 				</h3>
 			</div>
 			<div

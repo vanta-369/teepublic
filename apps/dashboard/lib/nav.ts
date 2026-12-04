@@ -8,6 +8,12 @@ export const BRAND_TAGLINE = "Prepare once, upload everywhere.";
 export const BRAND_BLURB =
   "Higgstee helps print-on-demand sellers prepare a product once and auto-upload it to TeePublic, Etsy, Teachers Pay Teachers, and Redbubble with a browser extension.";
 
+// Legal / billing facts shown on Terms, Refund Policy and Contact (payment
+// provider review checks these). Higgstee is run by a sole proprietor.
+export const LEGAL_NAME = "Zakaria Bakhri";
+export const CONTACT_EMAIL = "imaaaddev@gmail.com";
+export const REFUND_DAYS = 15;
+
 // The extension is distributed via the Chrome Web Store. Every "Add to Chrome"
 // button on the site links here.
 export const EXTENSION_STORE_URL =
@@ -47,6 +53,7 @@ export const FOOTER_COMPANY: NavLink[] = [
 export const FOOTER_LEGAL: NavLink[] = [
   { label: "Privacy Policy", href: "/privacy" },
   { label: "Terms of Service", href: "/terms" },
+  { label: "Refund Policy", href: "/refund" },
 ];
 
 // Dashboard sidebar. `icon` keys map to Lucide icons in DashboardShell (ICONS).
