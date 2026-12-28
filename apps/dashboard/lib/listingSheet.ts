@@ -92,7 +92,8 @@ export function syncCellsFromMetadata(row: ParsedRow): ParsedRow {
 export function syncRowsToImages(rows: ParsedRow[], images: Map<string, { originalName: string }>): ParsedRow[] {
   const byImage = new Map(rows.map((r) => [imageOf(r), r]));
   return [...images.entries()]
-    .sort(([, a], [, b]) => collator.compare(a.originalName, b.originalName))
+    // By stem, so a renamed duplicate sits after its original (1, 1 (2), 2).
+    .sort(([a], [b]) => collator.compare(a, b))
     .map(([stem], i): ParsedRow => {
       const prev = byImage.get(stem);
       if (prev) return { ...withCells(withDefaults(prev), cellsOf(prev), stem), rowNumber: i + 1 };
@@ -499,4 +500,38 @@ export function colorsToSheetData(rows: ParsedRow[], slugs: string[]): string[][
     ["filename", ...slugs.map((s) => `${s}_color`)],
     ...rows.map((r) => [imageOf(r), ...slugs.map((s) => r.metadata.productColors?.[s] ?? "")]),
   ];
+}
+
+/**
+ * Names for a drop that ADDS to the designs already in the batch. Designs are
+ * keyed by filename stem, so two zips that both hold 1.png would otherwise
+ * collide and the second would silently replace the first. Here:
+ *   - the exact same file again (same stem AND same size) is skipped;
+ *   - any other name clash gets a free name: "1 (2).png", "1 (3).png", ...
+ * `existing` maps stem -> size of the designs already in the batch.
+ */
+export function planAddedImages<F extends { name: string; size: number }>(
+  existing: ReadonlyMap<string, { size: number }>,
+  files: readonly F[],
+): { file: F; stem: string; name: string }[] {
+  const taken = new Map<string, number>([...existing].map(([s, v]) => [s, v.size]));
+  const out: { file: F; stem: string; name: string }[] = [];
+  for (const file of files) {
+    let stem = stemName(file.name);
+    if (!stem) continue;
+    if (taken.get(stem) === file.size) continue; // same file again
+    let name = file.name;
+    if (taken.has(stem)) {
+      const dot = file.name.lastIndexOf(".");
+      const base = dot > 0 ? file.name.slice(0, dot) : file.name;
+      const ext = dot > 0 ? file.name.slice(dot) : "";
+      let n = 2;
+      while (taken.has(stemName(`${base} (${n})${ext}`))) n++;
+      name = `${base} (${n})${ext}`;
+      stem = stemName(name);
+    }
+    taken.set(stem, file.size);
+    out.push({ file, stem, name });
+  }
+  return out;
 }

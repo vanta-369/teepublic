@@ -370,3 +370,37 @@ test("color is never a blocking issue, and editing other cells keeps custom prod
   rows = pasteColorsAt(rows, at(0, "hoodie"), "Creme").rows;
   assert.equal(setCell(rows[0], "title", "T").metadata.productColors.hoodie, "Creme");
 });
+
+// ── Adding designs: several zips / drops add up, nothing is overwritten ─────
+const { planAddedImages } = await import("../apps/dashboard/lib/listingSheet.ts");
+const f = (name: string, size = 100) => ({ name, size });
+
+test("a second drop adds its designs to the ones already there", () => {
+  const existing = new Map([["1", { size: 100 }], ["2", { size: 100 }]]);
+  const plan = planAddedImages(existing, [f("3.png"), f("4.png")]);
+  assert.deepEqual(plan.map((p) => p.name), ["3.png", "4.png"]);
+});
+
+test("two zips with the same filenames keep every design, renamed", () => {
+  // zip A already added 1.png and 2.png; zip B holds different 1.png / 2.png.
+  const existing = new Map([["1", { size: 100 }], ["2", { size: 100 }]]);
+  const plan = planAddedImages(existing, [f("1.png", 222), f("2.png", 333)]);
+  assert.deepEqual(plan.map((p) => [p.name, p.stem]), [["1 (2).png", "1 (2)"], ["2 (2).png", "2 (2)"]]);
+});
+
+test("clashes inside ONE drop (two zips at once) are renamed too", () => {
+  const plan = planAddedImages(new Map(), [f("1.png", 10), f("1.png", 20), f("1.png", 30)]);
+  assert.deepEqual(plan.map((p) => p.name), ["1.png", "1 (2).png", "1 (3).png"]);
+});
+
+test("the exact same file dropped again is skipped, not duplicated", () => {
+  const existing = new Map([["1", { size: 100 }]]);
+  assert.deepEqual(planAddedImages(existing, [f("1.png", 100)]), []);
+  assert.deepEqual(planAddedImages(existing, [f("1.PNG", 100)]), []);
+});
+
+test("renamed designs get their own table row", () => {
+  const images = new Map([["1", { originalName: "1.png" }], ["1 (2)", { originalName: "1 (2).png" }]]);
+  const rows = syncRowsToImages([], images);
+  assert.deepEqual(rows.map((r) => cellsOf(r).filename), ["1", "1 (2)"]);
+});

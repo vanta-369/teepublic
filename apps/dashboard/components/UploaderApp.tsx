@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { nanoid } from "nanoid";
 import { parseSpreadsheet, stemName, type ParsedRow } from "@/lib/parser";
-import { applySheetRows, syncRowsToImages, syncCellsFromMetadata, sheetIssues, createPhase } from "@/lib/listingSheet";
+import { applySheetRows, planAddedImages, syncRowsToImages, syncCellsFromMetadata, sheetIssues, createPhase } from "@/lib/listingSheet";
 import { validateRows, type ValidationResult } from "@/lib/validator";
 import { buildQueue, type MatchedImage } from "@/lib/queue";
 import { sendQueueToExtension } from "@/lib/bridge";
@@ -193,21 +193,21 @@ export function UploaderApp() {
       return;
     }
 
-    // A new drop is a new batch: the previous designs, their listings and the
-    // copy saved on this device are discarded, not merged with the new work.
-    try { await clearSpreadsheet(); } catch (e) { console.warn("clearSpreadsheet failed", e); }
-    setCurrentIndex(0);
+    // A drop ADDS to the batch: earlier designs and their listings stay
+    // ("Start over" clears them). Several zips at once all count - a name that
+    // is already taken (1.png in two zips) gets a free one, "1 (2).png", and
+    // the exact same file dropped again is skipped.
     setStage("idle");
-    const next = new Map<string, MatchedImage>();
-    for (const file of imgFiles) {
+    const next = new Map<string, MatchedImage>(images);
+    const planned = planAddedImages(images, imgFiles);
+    for (const { file, stem, name } of planned) {
       try {
-        const stem = stemName(file.name);
         // Bytes go straight into this device's IndexedDB. The batch record
         // keeps only the key that points at them.
         await saveSheetImage(stem, file);
         next.set(stem, {
           stem,
-          originalName: file.name,
+          originalName: name,
           imageKey: sheetImageKey(stem),
           mime: file.type || "image/png",
           size: file.size,
@@ -216,9 +216,14 @@ export function UploaderApp() {
         setError(`Could not store ${safeSegment(file.name)} on this device: ${(e as Error).message}`);
       }
     }
-    // One table row per image, numbered in filename order - all fresh, or
-    // filled from the listings file when one came with them.
-    const nextRows = sheetRows ? applySheetRows([], sheetRows, next) : syncRowsToImages([], next);
+    if (planned.length === 0) {
+      setError(imgFiles.length === 1 ? "That design is already in this batch." : "Those designs are already in this batch.");
+      return;
+    }
+    // One table row per image, numbered in filename order. Rows already here
+    // keep their listings; new ones start empty, or filled from a listings
+    // file dropped with them.
+    const nextRows = sheetRows ? applySheetRows(rows, sheetRows, next) : syncRowsToImages(rows, next);
     setDropGen((g) => g + 1);
     setSaveTried(false);
     setImages(next);
