@@ -17,6 +17,7 @@ import { loadCustomBasicColors, saveCustomBasicColors, type CustomBasicColor } f
 import { applyBasicColor } from "@/lib/colorPresets";
 import { enforceAdultRule } from "@/lib/productGroups";
 import { ColorRun } from "./ColorRun";
+import { KeywordCheck } from "./KeywordCheck";
 import { ProjectPicker } from "./ProjectPicker";
 import { clearChosenProjectId, createProject, deleteProject, getChosenProjectId, renameProject, listProjects, setChosenProjectId, type Project } from "@/lib/projects";
 import {
@@ -509,6 +510,10 @@ export function UploaderApp() {
               <button type="button" className="cp-link" onClick={() => setListingsOpen(true)}>Edit listings</button>
               <button type="button" className="cp-link" onClick={workOnNewProject}>Work on new project</button>
               <button type="button" className="cp-link" onClick={startOver}>Start over</button>
+              <KeywordCheck
+                designs={validation.validRows.map((r) => ({ id: r.rowNumber, name: r.metadata.filename, listing: r.metadata }))}
+                onOpenDesign={(rowNumber) => { setColorRun(null); setOpenCard(rowNumber); }}
+              />
               <button
                 type="button"
                 className="cp-pill"

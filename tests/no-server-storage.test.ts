@@ -220,6 +220,7 @@ test("only small settings are written to localStorage", () => {
     "apps/dashboard/lib/aiSettings.ts",   // Gemini key / model / prompt
     "apps/dashboard/lib/batchConfig.ts",  // custom colour swatches
     "apps/dashboard/lib/colorMode.ts",    // colour-mode preference
+    "apps/dashboard/lib/keywordWatch.ts", // watched keywords (words only)
     "apps/dashboard/lib/theme.ts",        // light/dark preference
   ]);
 
