@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { keywordHits, loadKeywords, parseKeywords, saveKeywords, type ListingText } from "@/lib/keywordWatch";
+import { keywordHits, keywordMatches, loadKeywords, parseKeywords, saveKeywords, type ListingText } from "@/lib/keywordWatch";
 
 /**
  * Create Product -> [Keywords]: the owner's saved watch-list of words, checked
@@ -21,6 +21,9 @@ export function KeywordCheck({
   const [keywords, setKeywords] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
+  // Results appear only after Search; adding/removing a keyword or a change in
+  // the batch clears them, so what is shown is never out of date.
+  const [searched, setSearched] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => setKeywords(loadKeywords()), []);
@@ -33,7 +36,7 @@ export function KeywordCheck({
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [open]);
 
-  const update = (next: string[]) => { setKeywords(next); saveKeywords(next); };
+  const update = (next: string[]) => { setKeywords(next); saveKeywords(next); setSearched(false); };
   function add() {
     const added = parseKeywords(draft);
     if (added.length === 0) return;
@@ -44,7 +47,9 @@ export function KeywordCheck({
   const items = useMemo(() => designs.map((d) => ({ id: String(d.id), listing: d.listing })), [designs]);
   const hits = useMemo(() => keywordHits(keywords, items), [keywords, items]);
   const nameOf = useMemo(() => new Map(designs.map((d) => [String(d.id), d.name])), [designs]);
+  const listingOf = useMemo(() => new Map(designs.map((d) => [String(d.id), d.listing])), [designs]);
   const flagged = useMemo(() => new Set([...hits.values()].flat()).size, [hits]);
+  useEffect(() => setSearched(false), [items]);
 
   return (
     <div ref={ref} className="relative">
@@ -60,10 +65,10 @@ export function KeywordCheck({
         Keywords
         {keywords.length > 0 && (
           <span
-            className={`rounded-full px-2 py-0.5 text-xs font-bold ${flagged > 0 ? "bg-warn-500/20 text-warn-600 dark:text-warn-500" : "bg-ink-700 text-zinc-500 dark:text-zinc-400"}`}
-            aria-label={`${flagged} design${flagged === 1 ? "" : "s"} contain a keyword`}
+            className={`rounded-full px-2 py-0.5 text-xs font-bold ${searched && flagged > 0 ? "bg-warn-500/20 text-warn-600 dark:text-warn-500" : "bg-ink-700 text-zinc-500 dark:text-zinc-400"}`}
+            aria-label={searched ? `${flagged} design${flagged === 1 ? "" : "s"} contain a keyword` : `${keywords.length} saved keyword${keywords.length === 1 ? "" : "s"}`}
           >
-            {flagged}
+            {searched ? flagged : keywords.length}
           </span>
         )}
       </button>
@@ -77,7 +82,7 @@ export function KeywordCheck({
           <div>
             <p className="font-semibold text-zinc-900 dark:text-zinc-100">Keyword check</p>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Finds designs whose title, tags or description contain these words. Saved in this browser - checked on every batch.
+              Add the words to look for, then press Search to see which designs have them in the title, tags or description. Saved in this browser.
             </p>
           </div>
 
@@ -91,8 +96,8 @@ export function KeywordCheck({
               aria-label="Add keywords"
               className="input flex-1"
             />
-            <button type="button" className="cp-pill cp-pill-primary" onClick={add} disabled={!draft.trim()}>
-              Save
+            <button type="button" className="cp-pill" onClick={add} disabled={!draft.trim()}>
+              Add
             </button>
           </div>
 
@@ -106,9 +111,11 @@ export function KeywordCheck({
                   <li key={k} className="rounded-xl bg-ink-800/60 px-3 py-2">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-zinc-900 dark:text-zinc-100">{k}</span>
-                      <span className={`text-xs ${ids.length ? "text-warn-600 dark:text-warn-500" : "text-zinc-500"}`}>
-                        {ids.length ? `in ${ids.length} design${ids.length === 1 ? "" : "s"}` : "not found"}
-                      </span>
+                      {searched && (
+                        <span className={`text-xs ${ids.length ? "text-warn-600 dark:text-warn-500" : "text-zinc-500"}`}>
+                          {ids.length ? `found in ${ids.length} design${ids.length === 1 ? "" : "s"}` : "not found"}
+                        </span>
+                      )}
                       <span className="flex-1" />
                       <button
                         type="button"
@@ -120,25 +127,50 @@ export function KeywordCheck({
                         <X className="h-3.5 w-3.5" aria-hidden />
                       </button>
                     </div>
-                    {ids.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {searched && ids.length > 0 && (
+                      <ul className="mt-2 space-y-2">
                         {ids.map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => { onOpenDesign(Number(id)); setOpen(false); }}
-                            title="Open this design"
-                            className="rounded-md bg-ink-700 px-2 py-0.5 font-mono text-xs text-zinc-800 hover:bg-ink-600 dark:text-zinc-100"
-                          >
-                            {nameOf.get(id)}
-                          </button>
+                          <li key={id} className="space-y-1">
+                            <button
+                              type="button"
+                              onClick={() => { onOpenDesign(Number(id)); setOpen(false); }}
+                              title="Open this design"
+                              className="rounded-md bg-ink-700 px-2 py-0.5 font-mono text-xs text-zinc-800 hover:bg-ink-600 dark:text-zinc-100"
+                            >
+                              {nameOf.get(id)}
+                            </button>
+                            {keywordMatches(k, listingOf.get(id)!).map((m, i) => (
+                              <p key={i} className="pl-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                                <span className="mr-1.5 font-semibold text-zinc-600 dark:text-zinc-300">{m.field}:</span>
+                                {m.before}
+                                <mark className="rounded bg-warn-500/25 px-0.5 font-semibold text-zinc-900 dark:text-zinc-100">{m.match}</mark>
+                                {m.after}
+                              </p>
+                            ))}
+                          </li>
                         ))}
-                      </div>
+                      </ul>
                     )}
                   </li>
                 );
               })}
             </ul>
+          )}
+
+          {keywords.length > 0 && (
+            <div className="flex items-center gap-3">
+              <button type="button" className="cp-pill cp-pill-primary" onClick={() => setSearched(true)}>
+                <Search className="h-4 w-4" aria-hidden />
+                Search
+              </button>
+              {searched && (
+                <span className="text-xs text-zinc-500">
+                  {flagged
+                    ? `${flagged} of ${designs.length} design${designs.length === 1 ? "" : "s"} contain a keyword.`
+                    : `None of the ${designs.length} design${designs.length === 1 ? "" : "s"} contain these keywords.`}
+                </span>
+              )}
+            </div>
           )}
         </div>
       )}

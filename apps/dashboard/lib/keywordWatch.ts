@@ -66,3 +66,45 @@ export function keywordHits<T extends { id: string; listing: ListingText }>(
 ): Map<string, string[]> {
   return new Map(keywords.map((k) => [k, designs.filter((d) => listingHas(k, d.listing)).map((d) => d.id)]));
 }
+
+/** Where a keyword was found: the field, a piece of its text, and the match inside that piece. */
+export interface KeywordMatch {
+  field: "Title" | "Main tag" | "Tag" | "Description";
+  before: string;
+  match: string;
+  after: string;
+}
+
+/**
+ * Every place `keyword` appears in the listing (same rule as `listingHas`).
+ * Title and tags are shown whole; the description is cut to ~`around`
+ * characters each side of the match, with "…" where it was cut.
+ */
+export function keywordMatches(keyword: string, l: ListingText, around = 40): KeywordMatch[] {
+  const k = keyword.trim();
+  if (!k) return [];
+  const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${escape(k)})(?=$|[^\\p{L}\\p{N}])`, "giu");
+  const fields: [KeywordMatch["field"], string][] = [
+    ["Title", l.title],
+    ["Main tag", l.primaryTag ?? ""],
+    ...l.tags.map((t) => ["Tag", t] as [KeywordMatch["field"], string]),
+    ["Description", l.description],
+  ];
+  const out: KeywordMatch[] = [];
+  for (const [field, text] of fields) {
+    for (const m of text.matchAll(re)) {
+      const start = (m.index ?? 0) + m[1].length;
+      const end = start + m[2].length;
+      const cut = field === "Description";
+      const from = cut ? Math.max(0, start - around) : 0;
+      const to = cut ? Math.min(text.length, end + around) : text.length;
+      out.push({
+        field,
+        before: (from > 0 ? "…" : "") + text.slice(from, start),
+        match: text.slice(start, end),
+        after: text.slice(end, to) + (to < text.length ? "…" : ""),
+      });
+    }
+  }
+  return out;
+}

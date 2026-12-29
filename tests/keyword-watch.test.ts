@@ -40,3 +40,14 @@ test("keywordHits lists the designs per keyword", () => {
   const hits = keywordHits(["cat", "dog", "nike"], designs);
   assert.deepEqual(Object.fromEntries(hits), { cat: ["1", "2"], dog: ["2"], nike: [] });
 });
+
+test("keywordMatches says where the keyword is and cuts long text", async () => {
+  const { keywordMatches } = await import("../apps/dashboard/lib/keywordWatch.ts");
+  const l = L("Spurs Valentine", { primaryTag: "spurs", tags: ["san antonio texas", "texasstyle"], description: "x".repeat(60) + " Texas pride " + "y".repeat(60) });
+  const m = keywordMatches("texas", l, 10);
+  assert.deepEqual(m.map((x) => [x.field, x.match]), [["Tag", "texas"], ["Description", "Texas"]]);
+  assert.deepEqual([m[0].before, m[0].after], ["san antonio ", ""]);
+  assert.equal(m[1].before, "…" + "xxxxxxxxx ");
+  assert.equal(m[1].after, " pride yyy…");
+  assert.deepEqual(keywordMatches("ohio", l), []);
+});
